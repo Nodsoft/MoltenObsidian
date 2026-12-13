@@ -166,7 +166,9 @@ The shared build workflow uses the same runner and rejects runs that discover no
 
 The [Pages workflow](.github/workflows/deploy-astro-website.yml) tests the generated site on website pull requests and before uploading a deployment. Playwright checks the visible menu against the source vault, opens every article, follows internal links, and exercises desktop navigation, the mobile menu, fragment links and 404 recovery.
 
-Use Node.js 22.12 or newer, pnpm 10.30.3 and the MoltenObsidian CLI. From the repository root, install the dependencies once.
+Use Node.js 22.12 or newer and pnpm 10.30.3. The Pages workflow installs the latest stable MoltenObsidian CLI. If you already have the CLI, run `dotnet tool update --global Nodsoft.MoltenObsidian.Tool` before testing.
+
+From the repository root, install the dependencies once.
 
 ```shell
 dotnet tool install --global Nodsoft.MoltenObsidian.Tool
