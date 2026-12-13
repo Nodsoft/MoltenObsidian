@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.png" alt="logo" width="256"/></p>
 <h1 align="center">MoltenObsidian</h1>
-<h3 align="center">.NET 6+ Library for <a href="https://obsidian.md">Obsidian</a>-flavoured Markdown parsing, with support for vault mapping and Blazor.</h3>
+<h3 align="center">.NET 10 and .NET 11 library for <a href="https://obsidian.md">Obsidian</a>-flavoured Markdown parsing, with support for vault mapping and Blazor.</h3>
 
 <div align="center">
 	<hr />
