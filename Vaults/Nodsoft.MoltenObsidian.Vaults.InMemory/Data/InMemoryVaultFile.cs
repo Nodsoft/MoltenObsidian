@@ -10,7 +10,6 @@ internal class InMemoryVaultFile : InMemoryVaultEntityBase, IVaultFile, IDisposa
 
     protected InMemoryVaultFile(string name, InMemoryVaultFolder parent, InMemoryVault vault, Stream content) : base(name, parent, vault)
     {
-        ContentType = MimeTypes.GetMimeType(fileName: name);
         ContentLength = content.Length;
         
         // Keep this MMF nameless
@@ -25,12 +24,13 @@ internal class InMemoryVaultFile : InMemoryVaultEntityBase, IVaultFile, IDisposa
         }
     }
 
-    public virtual string ContentType { get; }
+    public virtual string ContentType => MimeTypes.GetMimeType(fileName: Name);
 
     private long ContentLength { get; }
     
     public ValueTask<Stream> OpenReadAsync()
     {
+        if (ContentLength == 0) return new(new MemoryStream());
         MemoryMappedViewStream stream = _file.CreateViewStream(0, ContentLength);
         return new(stream);
     }
