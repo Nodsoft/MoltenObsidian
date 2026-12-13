@@ -41,11 +41,11 @@
 
 	<ItemGroup>
 		<!-- Nerdbank.GitVersioning -->
-		<PackageReference Include="Nerdbank.GitVersioning" Version="3.9.50" Condition="!Exists('packages.config')" PrivateAssets="all" />
+		<PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all" />
 	</ItemGroup>
 
 	<ItemGroup Condition="$(PackAsTool) != 'true'">
-		<PackageReference Include="DotNet.ReproducibleBuilds" Version="2.0.2" PrivateAssets="All" />
+		<PackageReference Include="DotNet.ReproducibleBuilds" Version="2.0.5" PrivateAssets="All" />
 	</ItemGroup>
 	
 	<ItemGroup Label="PackageInfoFiles">

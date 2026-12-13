@@ -101,7 +101,7 @@ public sealed class GenerateStaticSiteCommandSettings : CommandSettings
 [UsedImplicitly]
 public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandSettings>
 {
-    protected override async Task<int> ExecuteAsync(CommandContext context, GenerateStaticSiteCommandSettings settings, CancellationToken ct)
+    public override async Task<int> ExecuteAsync(CommandContext context, GenerateStaticSiteCommandSettings settings, CancellationToken ct)
 	{
 		IVault vault = await StaticSiteGenerator.CreateReadVaultAsync(settings);
 		

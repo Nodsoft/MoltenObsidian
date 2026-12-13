@@ -18,12 +18,12 @@ namespace Nodsoft.MoltenObsidian.Tool.Commands.Manifest;
 public sealed class GenerateManifestSettings : CommandSettings
 {
 	[CommandArgument(0, "<VAULT_PATH>"), Description("The path to the Molten Obsidian vault to generate a manifest for.")]
-	public string VaultPathStr { get; set; } = string.Empty;
+	public string VaultPathStr { get; set; } = "";
 
 	public DirectoryInfo VaultPath { get; private set; } = null!;
 
 	[CommandOption("-o|--output <OUTPUT_PATH>"), Description("The path to the output folder to write the manifest to.")]
-	public string OutputPathStr { get; set; } = string.Empty;
+	public string OutputPathStr { get; set; } = "";
 	
 	public DirectoryInfo? OutputPath { get; private set; }
 
@@ -71,7 +71,7 @@ public sealed class GenerateManifestSettings : CommandSettings
 [UsedImplicitly]
 public sealed class GenerateManifestCommand : AsyncCommand<GenerateManifestSettings>
 {
-	protected override async Task<int> ExecuteAsync(CommandContext context, GenerateManifestSettings settings, CancellationToken ct)
+	public override async Task<int> ExecuteAsync(CommandContext context, GenerateManifestSettings settings, CancellationToken ct)
 	{
 		if (settings.DebugMode)
 		{
