@@ -15,7 +15,7 @@ public sealed class FileSystemVaultFixture : IDisposable
     /// </summary>
     public FileSystemVaultFixture()
     {
-        DirectoryInfo = new("Assets/TestVault");
+        DirectoryInfo = new(Path.Combine(AppContext.BaseDirectory, "Assets", "TestVault"));
         Vault = FileSystemVault.FromDirectory(DirectoryInfo);
     }
 
@@ -32,5 +32,5 @@ public sealed class FileSystemVaultFixture : IDisposable
     /// <summary>
     /// Disposes of the resources used by the fixture.
     /// </summary>
-    public void Dispose() { }
+    public void Dispose() => Vault.Dispose();
 }

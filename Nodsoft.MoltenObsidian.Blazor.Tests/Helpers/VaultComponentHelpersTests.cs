@@ -7,6 +7,8 @@ namespace Nodsoft.MoltenObsidian.Blazor.Tests.Helpers;
 /// Provides tests for the <see cref="VaultComponentHelpers"/> class.
 /// </summary>
 /// <seealso cref="VaultComponentHelpers"/>
+// The component path cache is shared and does not support concurrent writes.
+[NotInParallel]
 public sealed class VaultComponentHelpersTests
 {
 	/// <summary>
@@ -52,78 +54,76 @@ public sealed class VaultComponentHelpersTests
 	/// Tests that a component with a slug segment at the end has the slug stripped,
 	/// returning just the base path with a trailing slash.
 	/// </summary>
-	[Fact]
-	public void GetCallingBaseVaultPath_ComponentWithSlugRoute_ReturnsBasePath()
+	[Test]
+	public async Task GetCallingBaseVaultPath_ComponentWithSlugRoute_ReturnsBasePath()
 	{
 		// Act
 		string basePath = VaultComponentHelpers.GetCallingBaseVaultPath<ComponentWithSlugRoute>();
 
 		// Assert
-		Assert.Equal("/vault/", basePath);
+		await Assert.That(basePath).IsEqualTo("/vault/");
 	}
 
 	/// <summary>
 	/// Tests that a component with a simple route (no slug) returns the route with a trailing slash appended.
 	/// </summary>
-	[Fact]
-	public void GetCallingBaseVaultPath_ComponentWithSimpleRoute_ReturnsRouteWithTrailingSlash()
+	[Test]
+	public async Task GetCallingBaseVaultPath_ComponentWithSimpleRoute_ReturnsRouteWithTrailingSlash()
 	{
 		// Act
 		string basePath = VaultComponentHelpers.GetCallingBaseVaultPath<ComponentWithSimpleRoute>();
 
 		// Assert
-		Assert.Equal("/docs/", basePath);
+		await Assert.That(basePath).IsEqualTo("/docs/");
 	}
 
 	/// <summary>
 	/// Tests that a component with a nested slug route returns the correct base path.
 	/// </summary>
-	[Fact]
-	public void GetCallingBaseVaultPath_ComponentWithNestedSlugRoute_ReturnsNestedBasePath()
+	[Test]
+	public async Task GetCallingBaseVaultPath_ComponentWithNestedSlugRoute_ReturnsNestedBasePath()
 	{
 		// Act
 		string basePath = VaultComponentHelpers.GetCallingBaseVaultPath<ComponentWithNestedSlugRoute>();
 
 		// Assert
-		Assert.Equal("/content/section/", basePath);
+		await Assert.That(basePath).IsEqualTo("/content/section/");
 	}
 
 	/// <summary>
 	/// Tests that calling the method twice for the same component type returns the same value (caching).
 	/// </summary>
-	[Fact]
-	public void GetCallingBaseVaultPath_SameComponentType_ReturnsCachedResult()
+	[Test]
+	public async Task GetCallingBaseVaultPath_SameComponentType_ReturnsCachedResult()
 	{
 		// Act
 		string first = VaultComponentHelpers.GetCallingBaseVaultPath<ComponentWithSlugRoute>();
 		string second = VaultComponentHelpers.GetCallingBaseVaultPath<ComponentWithSlugRoute>();
 
 		// Assert
-		Assert.Equal(first, second);
+		await Assert.That(second).IsEqualTo(first);
 	}
 
 	/// <summary>
 	/// Tests that a component without a <see cref="RouteAttribute"/> throws <see cref="ArgumentException"/>.
 	/// </summary>
-	[Fact]
-	public void GetCallingBaseVaultPath_ComponentWithoutRouteAttribute_ThrowsArgumentException()
+	[Test]
+	public async Task GetCallingBaseVaultPath_ComponentWithoutRouteAttribute_ThrowsArgumentException()
 	{
 		// Act & Assert
-		Assert.Throws<ArgumentException>(
-			() => VaultComponentHelpers.GetCallingBaseVaultPath<ComponentWithoutRouteAttribute>()
-		);
+		await Assert.That(() => VaultComponentHelpers.GetCallingBaseVaultPath<ComponentWithoutRouteAttribute>()).ThrowsExactly<ArgumentException>();
 	}
 
 	/// <summary>
 	/// Tests that the base path always ends with a trailing slash.
 	/// </summary>
-	[Fact]
-	public void GetCallingBaseVaultPath_ResultAlwaysHasTrailingSlash()
+	[Test]
+	public async Task GetCallingBaseVaultPath_ResultAlwaysHasTrailingSlash()
 	{
 		// Act
 		string basePath = VaultComponentHelpers.GetCallingBaseVaultPath<ComponentWithSimpleRoute>();
 
 		// Assert
-		Assert.EndsWith("/", basePath);
+		await Assert.That(basePath).EndsWith("/");
 	}
 }
