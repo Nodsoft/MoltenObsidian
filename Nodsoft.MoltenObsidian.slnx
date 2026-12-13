@@ -29,6 +29,7 @@
 		<File Path=".gitignore" />
 		<File Path="Directory.Build.props" />
 		<File Path=".config\dotnet-tools.json" />
+		<File Path="global.json" />
 		<File Path="README.md" />
 		<File Path="version.json" />
 	</Folder>
