@@ -9,7 +9,7 @@ namespace Nodsoft.MoltenObsidian.Tests.Vaults.InMemory;
 /// Provides tests for the <see cref="InMemoryVault"/> class.
 /// </summary>
 /// <seealso cref="InMemoryVault"/>
-[Collection(nameof(InMemoryVault))]
+[ClassDataSource<InMemoryVaultFixture>]
 public sealed class InMemoryVaultTests
 {
     private readonly InMemoryVaultFixture _fixture;
@@ -26,8 +26,8 @@ public sealed class InMemoryVaultTests
     /// <summary>
     /// Tests the creation of a new <see cref="InMemoryVault"/>.
     /// </summary>
-    [Fact]
-    public void CreateVault_Empty_Nominal()
+    [Test]
+    public async Task CreateVault_Empty_Nominal()
     {
         // Arrange
         InMemoryVault vault = _fixture.Vault;
@@ -35,20 +35,20 @@ public sealed class InMemoryVaultTests
         
         // Act
         // Assert
-        Assert.NotNull(vault);
-        Assert.NotNull(vault.Root);
-        Assert.Equal("TestVault", vault.Name);
-        Assert.Equal("/", root.Name);
-        Assert.Equal("", root.Path);
+        await Assert.That(vault).IsNotNull();
+        await Assert.That(vault.Root).IsNotNull();
+        await Assert.That(vault.Name).IsEqualTo("TestVault");
+        await Assert.That(root.Name).IsEqualTo("/");
+        await Assert.That(root.Path).IsEqualTo("");
     }
     
     /// <summary>
     /// Tests the retrieval of a newly-created file from a <see cref="InMemoryVault"/>.
     /// </summary>
     /// <param name="path">The path of the file to retrieve.</param>
-    [Theory]
-    [InlineData("README.md")]
-    [InlineData("VeryNiceFolder/Hidden Note.md")]
+    [Test]
+    [Arguments("README.md")]
+    [Arguments("VeryNiceFolder/Hidden Note.md")]
     public async Task CreateAndGetFile_Nominal(string path)
     {
         // Arrange
@@ -59,9 +59,9 @@ public sealed class InMemoryVaultTests
         IVaultFile? file = (vault as IVault).GetFile(path);
         
         // Assert
-        Assert.NotNull(file);
-        Assert.Equal(path, file.Path);
-        
+        await Assert.That(file).IsNotNull();
+        await Assert.That(file.Path).IsEqualTo(path);
+
         // Cleanup
         await vault.DeleteFileAsync(path);
     }
@@ -69,8 +69,8 @@ public sealed class InMemoryVaultTests
     /// <summary>
     /// Tests the retrieval of a non-existent file from a <see cref="InMemoryVault"/>.
     /// </summary>
-    [Fact]
-    public void GetFile_FileDoesNotExist()
+    [Test]
+    public async Task GetFile_FileDoesNotExist()
     {
         // Arrange
         InMemoryVault vault = _fixture.Vault;
@@ -79,28 +79,28 @@ public sealed class InMemoryVaultTests
         IVaultFile? file = (vault as IVault).GetFile("NonExistentFile.txt");
         
         // Assert
-        Assert.Null(file);
+        await Assert.That(file).IsNull();
     }
     
     /// <summary>
     /// Tests the retrieval of a newly-created directory from a <see cref="InMemoryVault"/>.
     /// </summary>
     /// <param name="path">The path of the directory to retrieve.</param>
-    [Theory]
-    [InlineData("NiceFolder")]
+    [Test]
+    [Arguments("NiceFolder")]
     public async Task CreateAndGetDirectory_Nominal(string path)
     {
         // Arrange
         InMemoryVault vault = _fixture.Vault;
-        await vault.CreateFolderAsync(path);
+        await vault.CreateFolderAsync(path!);
         
         // Act
         IVaultFolder? folder = (vault as IVault).GetFolder(path);
         
         // Assert
-        Assert.NotNull(folder);
-        Assert.Equal(path, folder.Path);
-        
+        await Assert.That(folder).IsNotNull();
+        await Assert.That(folder.Path).IsEqualTo(path);
+
         // Cleanup
         await vault.DeleteFolderAsync(path);
     }
@@ -108,8 +108,8 @@ public sealed class InMemoryVaultTests
     /// <summary>
     /// Tests the retrieval of a non-existent directory from a <see cref="InMemoryVault"/>.
     /// </summary>
-    [Fact]
-    public void GetDirectory_NonExistent_Nominal()
+    [Test]
+    public async Task GetDirectory_NonExistent_Nominal()
     {
         // Arrange
         InMemoryVault vault = _fixture.Vault;
@@ -118,13 +118,13 @@ public sealed class InMemoryVaultTests
         IVaultFolder? folder = (vault as IVault).GetFolder("NonExistentFolder");
         
         // Assert
-        Assert.Null(folder);
+        await Assert.That(folder).IsNull();
     }
     
     // /// <summary>
     // /// Tests the retrieval of an ignored folder from a <see cref="InMemoryVault"/>.
     // /// </summary>
-    // [Fact]
+    // [Test]
     // public void GetDirectory_IgnoredFolder_Nominal()
     // {
     //     // Arrange
@@ -135,16 +135,16 @@ public sealed class InMemoryVaultTests
     //     IVaultFolder? folder = (vault as IVault).GetFolder(path);
     //     
     //     // Assert
-    //     Assert.Null(folder);
-    //     Assert.Contains(path, vault.ExcludedFolders);
+    //     await Assert.That(folder).IsNull();
+    //     await Assert.That(vault.ExcludedFolders).Contains(path);
     //     
     // }
     
     /// <summary>
     /// Tests the correct typing of a Markdown file as a note.
     /// </summary>
-    [Theory]
-    [InlineData("mynote.md")]
+    [Test]
+    [Arguments("mynote.md")]
     public async Task CreateAndGetFile_FileIsNote_Nominal(string path)
     {
         // Arrange
@@ -155,16 +155,16 @@ public sealed class InMemoryVaultTests
         IVaultFile? file = (vault as IVault).GetFile(path);
         
         // Assert
-        Assert.NotNull(file);
-        Assert.Equal("text/markdown", file.ContentType);
-        Assert.IsAssignableFrom<IVaultNote>(file);
-        Assert.IsType<InMemoryVaultNote>(file);
+        await Assert.That(file).IsNotNull();
+        await Assert.That(file.ContentType).IsEqualTo("text/markdown");
+        await Assert.That(file).IsAssignableTo<IVaultNote>();
+        await Assert.That(file).IsTypeOf<InMemoryVaultNote>();
     }
     
     /// <summary>
     /// Tests the content of a note file.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task GetNoteContent_SimpleNote_Nominal()
     {
         string markdownText = /*lang=md*/$"This is a hidden note!{Environment.NewLine}Not at all.{Environment.NewLine}It's just in a folder.";
@@ -175,12 +175,12 @@ public sealed class InMemoryVaultTests
         
         // Act
         IVaultNote note = vault.Notes["VeryNiceFolder/Hidden Note.md"];
-        string content = await note.ReadDocumentAsync(TestContext.Current.CancellationToken);
+        string content = await note.ReadDocumentAsync(TestContext.Current!.Execution.CancellationToken);
         
         // Assert
-        Assert.NotNull(note);
-        Assert.Equal(markdownText, content);
-        
+        await Assert.That(note).IsNotNull();
+        await Assert.That(content).IsEqualTo(markdownText);
+
         // Cleanup
         await vault.DeleteFileAsync("VeryNiceFolder/Hidden Note.md");
     }
@@ -188,7 +188,7 @@ public sealed class InMemoryVaultTests
     /// <summary>
     /// Tests the HTML conversion of a note, containing tags and internal links.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task GetNoteContent_ComplexNote_Nominal()
     {
         // Arrange
@@ -211,13 +211,13 @@ public sealed class InMemoryVaultTests
         
         // Act
         IVaultNote note = vault.Notes["README.md"];
-        ObsidianText content = await note.ReadDocumentAsync(TestContext.Current.CancellationToken);
+        ObsidianText content = await note.ReadDocumentAsync(TestContext.Current!.Execution.CancellationToken);
         
         // Assert
-        Assert.NotNull(note);
-        Assert.Equal(markdownText, content);
-        Assert.Equal(htmlText, content.ToHtml());
-        
+        await Assert.That(note).IsNotNull();
+        await Assert.That(content.Text).IsEqualTo(markdownText);
+        await Assert.That(content.ToHtml()).IsEqualTo(htmlText);
+
         // Cleanup
         await vault.DeleteFileAsync("README.md");
         await vault.DeleteFileAsync("VeryNiceFolder/Hidden Note.md");
@@ -228,7 +228,7 @@ public sealed class InMemoryVaultTests
     /// This test verifies the fix for a potential race condition where line 58 adds the file
     /// directly to parent.Files, and line 59 calls AddChildReference which also adds to parent.Files.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task CreateFile_FileNotAddedTwice_Nominal()
     {
         // Arrange
@@ -241,8 +241,8 @@ public sealed class InMemoryVaultTests
         
         // Assert - count occurrences of the file in the Files collection
         int fileCount = root.Files.Count(f => f.Path == filePath);
-        Assert.Equal(1, fileCount);
-        
+        await Assert.That(fileCount).IsEqualTo(1);
+
         // Cleanup
         await vault.DeleteFileAsync(filePath);
     }
@@ -250,7 +250,7 @@ public sealed class InMemoryVaultTests
     /// <summary>
     /// Tests that a file in a subfolder is not added twice to the parent folder's Files collection.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task CreateFile_InSubfolderFileNotAddedTwice_Nominal()
     {
         // Arrange
@@ -262,11 +262,11 @@ public sealed class InMemoryVaultTests
         IVaultFolder? folder = (vault as IVault).GetFolder("SubFolder");
         
         // Assert
-        Assert.NotNull(folder);
-        InMemoryVaultFolder inMemoryFolder = (InMemoryVaultFolder)folder;
+        await Assert.That(folder).IsNotNull();
+        InMemoryVaultFolder inMemoryFolder = (InMemoryVaultFolder)folder!;
         int fileCount = inMemoryFolder.Files.Count(f => f.Path == filePath);
-        Assert.Equal(1, fileCount);
-        
+        await Assert.That(fileCount).IsEqualTo(1);
+
         // Cleanup
         await vault.DeleteFileAsync(filePath);
         await vault.DeleteFolderAsync("SubFolder");
@@ -275,21 +275,21 @@ public sealed class InMemoryVaultTests
     /// <summary>
     /// Tests the error handling when creating folders on invalid paths
     /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
-    [InlineData("/")]
-    public async Task CreateFolder_InvalidPath_ThrowsArgumentException(string path)
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments(" ")]
+    [Arguments("/")]
+    public async Task CreateFolder_InvalidPath_ThrowsArgumentException(string? path)
     {
         // Arrange
         InMemoryVault vault = _fixture.Vault;
         
         // Act
         // ReSharper disable once ConvertToLocalFunction
-        Func<Task<IVaultFolder>> action = async () => await vault.CreateFolderAsync(path!);
+        Func<Task> action = async () => { await vault.CreateFolderAsync(path!); };
         
         // Assert
-        await Assert.ThrowsAsync<ArgumentException>(action);
+        await Assert.That(action).ThrowsExactly<ArgumentException>();
     }
 }

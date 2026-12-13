@@ -1,10 +1,10 @@
+
 namespace Nodsoft.MoltenObsidian.Tests.Core;
 
 /// <summary>
 /// Provides tests for the <see cref="ObsidianText"/> struct.
 /// </summary>
 /// <seealso cref="ObsidianText"/>
-[Collection(nameof(ObsidianText))]
 public sealed class ObsidianTextTests
 {
     private const string PlainText = "This is a plain text string.";
@@ -28,8 +28,8 @@ public sealed class ObsidianTextTests
     /// <summary>
     /// Tests the HTML parsing of an <see cref="ObsidianText"/> from a plain text string.
     /// </summary>
-    [Fact]
-    public void ToHtml_PlainText_Nominal()
+    [Test]
+    public async Task ToHtml_PlainText_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new(PlainText);
@@ -38,14 +38,14 @@ public sealed class ObsidianTextTests
         string html = obsidianText.ToHtml();
 
         // Assert
-        Assert.Equal("<p>This is a plain text string.</p>\n", html);
+        await Assert.That(html).IsEqualTo("<p>This is a plain text string.</p>\n");
     }
     
     /// <summary>
     /// Tests the HTML parsing of an <see cref="ObsidianText"/> from a Markdown string.
     /// </summary>
-    [Fact]
-    public void ToHtml_Markdown_Nominal()
+    [Test]
+    public async Task ToHtml_Markdown_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new(MarkdownText);
@@ -54,17 +54,15 @@ public sealed class ObsidianTextTests
         string html = obsidianText.ToHtml();
 
         // Assert
-        Assert.Equal(
-            "<h1 id=\"this-is-a-markdown-header\">This is a Markdown header</h1>\n" +
-            "<p>This is a Markdown paragraph.</p>\n", html
-        );
+        await Assert.That(html).IsEqualTo("<h1 id=\"this-is-a-markdown-header\">This is a Markdown header</h1>\n" +
+            "<p>This is a Markdown paragraph.</p>\n");
     }
     
     /// <summary>
     /// Tests the HTML parsing of an <see cref="ObsidianText"/> from a Markdown string with frontmatter.
     /// </summary>
-    [Fact]
-    public void ToHtml_MarkdownWithFrontmatter_Nominal()
+    [Test]
+    public async Task ToHtml_MarkdownWithFrontmatter_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new(MarkdownFrontmatterText);
@@ -73,17 +71,15 @@ public sealed class ObsidianTextTests
         string html = obsidianText.ToHtml();
 
         // Assert
-        Assert.Equal(
-            "<h1 id=\"this-is-a-markdown-header\">This is a Markdown header</h1>\n" +
-            "<p>This is a Markdown paragraph.</p>\n", html
-        );
+        await Assert.That(html).IsEqualTo("<h1 id=\"this-is-a-markdown-header\">This is a Markdown header</h1>\n" +
+            "<p>This is a Markdown paragraph.</p>\n");
     }
     
     /// <summary>
     /// Tests the HTML parsing of an <see cref="ObsidianText"/> from an empty string.
     /// </summary>
-    [Fact]
-    public void ToHtml_EmptyText_Nominal()
+    [Test]
+    public async Task ToHtml_EmptyText_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new("");
@@ -92,14 +88,14 @@ public sealed class ObsidianTextTests
         string html = obsidianText.ToHtml();
 
         // Assert
-        Assert.Equal("", html);
+        await Assert.That(html).IsEqualTo("");
     }
     
     /// <summary>
     /// Tests the HTML parsing of an <see cref="ObsidianText"/> that contains a BOM.
     /// </summary>
-    [Fact]
-    public void ToHtml_BomText_Nominal()
+    [Test]
+    public async Task ToHtml_BomText_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new('\uFEFF' + MarkdownText);
@@ -108,17 +104,15 @@ public sealed class ObsidianTextTests
         string html = obsidianText.ToHtml();
 
         // Assert
-        Assert.Equal(
-            "<h1 id=\"this-is-a-markdown-header\">This is a Markdown header</h1>\n" +
-            "<p>This is a Markdown paragraph.</p>\n", html
-        );
+        await Assert.That(html).IsEqualTo("<h1 id=\"this-is-a-markdown-header\">This is a Markdown header</h1>\n" +
+            "<p>This is a Markdown paragraph.</p>\n");
     }
     
     /// <summary>
     /// Tests the retrieval of Frontmatter from an <see cref="ObsidianText"/> with frontmatter.
     /// </summary>
-    [Fact]
-    public void GetFrontmatter_MarkdownWithFrontmatter_Nominal()
+    [Test]
+    public async Task GetFrontmatter_MarkdownWithFrontmatter_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new(MarkdownFrontmatterText);
@@ -127,16 +121,16 @@ public sealed class ObsidianTextTests
         Dictionary<string, object> frontmatter = obsidianText.Frontmatter;
 
         // Assert
-        Assert.Equal(2, frontmatter.Count);
-        Assert.Equal("This is a title", frontmatter["title"]);
-        Assert.Equal(new DateTime(2021, 9, 1).ToString("yyyy-MM-dd"), frontmatter["date"]);
+        await Assert.That(frontmatter.Count).IsEqualTo(2);
+        await Assert.That(frontmatter["title"]).IsEqualTo("This is a title");
+        await Assert.That(frontmatter["date"]).IsEqualTo(new DateTime(2021, 9, 1).ToString("yyyy-MM-dd"));
     }
     
     /// <summary>
     /// Tests the retrieval of Frontmatter from an <see cref="ObsidianText"/> without frontmatter.
     /// </summary>
-    [Fact]
-    public void GetFrontmatter_MarkdownWithoutFrontmatter_Nominal()
+    [Test]
+    public async Task GetFrontmatter_MarkdownWithoutFrontmatter_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new(MarkdownText);
@@ -145,14 +139,14 @@ public sealed class ObsidianTextTests
         Dictionary<string, object> frontmatter = obsidianText.Frontmatter;
 
         // Assert
-        Assert.Empty(frontmatter);
+        await Assert.That(frontmatter).IsEmpty();
     }
     
     /// <summary>
     /// Tests the retrieval of Frontmatter from an <see cref="ObsidianText"/> with an empty frontmatter.
     /// </summary>
-    [Fact]
-    public void GetFrontmatter_EmptyFrontmatter_Nominal()
+    [Test]
+    public async Task GetFrontmatter_EmptyFrontmatter_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new(
@@ -166,14 +160,14 @@ public sealed class ObsidianTextTests
         Dictionary<string, object> frontmatter = obsidianText.Frontmatter;
 
         // Assert
-        Assert.Empty(frontmatter);
+        await Assert.That(frontmatter).IsEmpty();
     }
     
     /// <summary>
     /// Tests the string representation of an <see cref="ObsidianText"/> with a Markdown string.
     /// </summary>
-    [Fact]
-    public void ToString_Nominal()
+    [Test]
+    public async Task ToString_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new(MarkdownText);
@@ -182,14 +176,14 @@ public sealed class ObsidianTextTests
         string text = obsidianText.ToString();
 
         // Assert
-        Assert.Equal(MarkdownText, text);
+        await Assert.That(text).IsEqualTo(MarkdownText);
     }
     
     /// <summary>
     /// Tests the string representation of an <see cref="ObsidianText"/> with a frontmatter Markdown string.
     /// </summary>
-    [Fact]
-    public void ToString_Frontmatter_Nominal()
+    [Test]
+    public async Task ToString_Frontmatter_Nominal()
     {
         // Arrange
         ObsidianText obsidianText = new(MarkdownFrontmatterText);
@@ -198,6 +192,6 @@ public sealed class ObsidianTextTests
         string text = obsidianText.ToString();
 
         // Assert
-        Assert.Equal(MarkdownText, text);
+        await Assert.That(text).IsEqualTo(MarkdownText);
     }
 }

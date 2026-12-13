@@ -49,7 +49,7 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 	/// Tests that navigating to the vault root (empty path) renders the vault root template
 	/// when there is no index note.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_RootPathNoIndex_RendersVaultRootTemplate()
 	{
 		// Arrange
@@ -61,14 +61,14 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 
 		// Assert – the default FoundVaultRoot template renders a <nav> with the vault name
 		AngleSharp.Dom.IElement nav = cut.Find("nav");
-		Assert.Contains("TestVault", nav.GetAttribute("name") ?? string.Empty);
+		await Assert.That(nav.GetAttribute("name") ?? string.Empty).Contains("TestVault");
 	}
 
 	/// <summary>
 	/// Tests that navigating to the vault root renders the index note template
 	/// when an index note (README.md) is present.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_RootPathWithIndexNote_RendersFoundIndexNoteTemplate()
 	{
 		// Arrange
@@ -86,7 +86,7 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 	/// <summary>
 	/// Tests that navigating to an existing note renders the found-note template.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_NotePath_RendersFoundNoteTemplate()
 	{
 		// Arrange
@@ -99,13 +99,13 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 
 		// Assert – the default FoundNote template renders an <article> element
 		AngleSharp.Dom.IElement article = cut.Find("article");
-		Assert.Equal("my-note.md", article.GetAttribute("name"));
+		await Assert.That(article.GetAttribute("name")).IsEqualTo("my-note.md");
 	}
 
 	/// <summary>
 	/// Tests that navigating to a folder path without an index note renders the found-folder template.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_FolderPathNoIndex_RendersFoundFolderTemplate()
 	{
 		// Arrange
@@ -117,13 +117,13 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 
 		// Assert – the default FoundFolder template renders a <nav> element with folder name
 		AngleSharp.Dom.IElement nav = cut.Find("nav");
-		Assert.Equal("section", nav.GetAttribute("name"));
+		await Assert.That(nav.GetAttribute("name")).IsEqualTo("section");
 	}
 
 	/// <summary>
 	/// Tests that navigating to a folder that has an index note renders the found-index-note template.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_FolderPathWithIndexNote_RendersFoundIndexNoteTemplate()
 	{
 		// Arrange
@@ -141,8 +141,8 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 	/// <summary>
 	/// Tests that navigating to a non-existent path renders the not-found template.
 	/// </summary>
-	[Fact]
-	public void Render_NonExistentPath_RendersNotFoundTemplate()
+	[Test]
+	public async Task Render_NonExistentPath_RendersNotFoundTemplate()
 	{
 		// Arrange
 		InMemoryVault vault = new("TestVault");
@@ -152,14 +152,14 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 
 		// Assert – the default NotFound template renders a <div> with a "No result." heading
 		AngleSharp.Dom.IElement heading = cut.Find("h1");
-		Assert.Equal("No result.", heading.TextContent);
+		await Assert.That(heading.TextContent).IsEqualTo("No result.");
 	}
 
 	/// <summary>
 	/// Tests that a custom <see cref="ObsidianVaultDisplay.NotFound"/> render fragment is invoked
 	/// when the path does not match any entity.
 	/// </summary>
-	[Fact]
+	[Test]
 	public void Render_CustomNotFoundFragment_IsRendered()
 	{
 		// Arrange
@@ -187,7 +187,7 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 	/// Tests that a custom <see cref="ObsidianVaultDisplay.FoundNote"/> render fragment is invoked
 	/// when a note is found.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_CustomFoundNoteFragment_IsRendered()
 	{
 		// Arrange
@@ -212,14 +212,14 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 
 		// Assert
 		AngleSharp.Dom.IElement section = cut.Find("section#custom-note");
-		Assert.Equal("doc.md", section.TextContent);
+		await Assert.That(section.TextContent).IsEqualTo("doc.md");
 	}
 
 	/// <summary>
 	/// Tests that with <see cref="ObsidianVaultDisplayOptions.DisplayIndexNoteNavigation"/> disabled,
 	/// the index note template does not render the folder navigation tree.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_IndexNoteNavigationDisabled_OmitsFolderNav()
 	{
 		// Arrange
@@ -234,16 +234,14 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 		IRenderedComponent<ObsidianVaultDisplay> cut = RenderDisplay(vault, currentPath: "/", options: options);
 
 		// Assert – the folder nav should not be present
-		Assert.Throws<ElementNotFoundException>(
-			() => cut.Find("nav.moltenobsidian-folder-nav")
-		);
+		await Assert.That(() => cut.Find("nav.moltenobsidian-folder-nav")).ThrowsExactly<ElementNotFoundException>();
 	}
 
 	/// <summary>
 	/// Tests that with <see cref="ObsidianVaultDisplayOptions.DisplayIndexNoteNavigation"/> enabled,
 	/// the index note template also renders the folder navigation.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_IndexNoteNavigationEnabled_IncludesFolderNav()
 	{
 		// Arrange
@@ -264,8 +262,8 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 	/// <summary>
 	/// Tests that the display throws <see cref="InvalidOperationException"/> when no router is available.
 	/// </summary>
-	[Fact]
-	public void Render_WithoutRouterFactory_ThrowsInvalidOperationException()
+	[Test]
+	public async Task Render_WithoutRouterFactory_ThrowsInvalidOperationException()
 	{
 		// Arrange – no VaultRouterFactory registered, and no Router set
 		using BunitContext ctx = new();
@@ -274,11 +272,10 @@ public sealed class ObsidianVaultDisplayTests : IDisposable
 		InMemoryVault vault = new("TestVault");
 
 		// Act & Assert
-		Assert.Throws<InvalidOperationException>(() =>
+		await Assert.That(() =>
 			ctx.Render<ObsidianVaultDisplay>(p => p
 				.Add(c => c.Vault, vault)
 				.Add(c => c.CurrentPath, "doc")
-				.Add(c => c.BasePath, "/"))
-		);
+				.Add(c => c.BasePath, "/"))).ThrowsExactly<InvalidOperationException>();
 	}
 }

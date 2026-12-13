@@ -25,7 +25,7 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 	/// <summary>
 	/// Tests that the navigation component renders a &lt;nav&gt; element for an empty vault.
 	/// </summary>
-	[Fact]
+	[Test]
 	public void Render_EmptyVault_RendersNavElement()
 	{
 		// Arrange
@@ -43,7 +43,7 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 	/// <summary>
 	/// Tests that notes in the root of the vault are rendered as anchor links.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_WithRootNote_RendersNoteLink()
 	{
 		// Arrange
@@ -57,13 +57,13 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 
 		// Assert – a link to "my-note" (without .md) must be present
 		AngleSharp.Dom.IElement link = cut.Find("a[href='my-note']");
-		Assert.Equal("my-note", link.TextContent);
+		await Assert.That(link.TextContent).IsEqualTo("my-note");
 	}
 
 	/// <summary>
 	/// Tests that multiple notes are all rendered as links.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_WithMultipleNotes_RendersAllNoteLinks()
 	{
 		// Arrange
@@ -86,7 +86,7 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 	/// <summary>
 	/// Tests that a subfolder is rendered inside a wrapping &lt;div&gt; element.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_WithSubfolder_RendersSubfolderDiv()
 	{
 		// Arrange
@@ -105,7 +105,7 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 	/// <summary>
 	/// Tests that the ".obsidian" system folder is hidden from the navigation tree.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_ObsidianSystemFolder_IsHidden()
 	{
 		// Arrange
@@ -119,9 +119,7 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 		);
 
 		// Assert – the ".obsidian" folder link must not appear
-		Assert.Throws<ElementNotFoundException>(
-			() => cut.Find("a[href='.obsidian/']")
-		);
+		await Assert.That(() => cut.Find("a[href='.obsidian/']")).ThrowsExactly<ElementNotFoundException>();
 
 		// But the visible note must still appear
 		cut.Find("a[href='visible-note']");
@@ -130,7 +128,7 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 	/// <summary>
 	/// Tests that a subfolder with an index note is rendered as a link (with trailing slash).
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_SubfolderWithIndexNote_RendersFolderAsLink()
 	{
 		// Arrange
@@ -149,7 +147,7 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 	/// <summary>
 	/// Tests that a subfolder without an index note is rendered as a non-link div.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_SubfolderWithoutIndexNote_RendersFolderAsDiv()
 	{
 		// Arrange
@@ -162,16 +160,14 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 		);
 
 		// Assert – the folder should NOT have a direct link (no <a> for the folder itself)
-		Assert.Throws<ElementNotFoundException>(
-			() => cut.Find("a[href='section/']")
-		);
+		await Assert.That(() => cut.Find("a[href='section/']")).ThrowsExactly<ElementNotFoundException>();
 	}
 
 	/// <summary>
 	/// Tests that custom navigation attributes are applied to the &lt;nav&gt; element.
 	/// </summary>
-	[Fact]
-	public void Render_WithCustomNavigationAttributes_AppliesAttributes()
+	[Test]
+	public async Task Render_WithCustomNavigationAttributes_AppliesAttributes()
 	{
 		// Arrange
 		InMemoryVault vault = new("TestVault");
@@ -184,14 +180,14 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 
 		// Assert
 		AngleSharp.Dom.IElement nav = cut.Find("nav");
-		Assert.Equal("my-nav", nav.GetAttribute("class"));
-		Assert.Equal("sidebar", nav.GetAttribute("id"));
+		await Assert.That(nav.GetAttribute("class")).IsEqualTo("my-nav");
+		await Assert.That(nav.GetAttribute("id")).IsEqualTo("sidebar");
 	}
 
 	/// <summary>
 	/// Tests that custom note attributes are applied to the note link elements.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task Render_WithCustomNoteAttributes_AppliesAttributesToLinks()
 	{
 		// Arrange
@@ -206,6 +202,6 @@ public sealed class ObsidianVaultNavigationTests : IDisposable
 
 		// Assert
 		AngleSharp.Dom.IElement link = cut.Find("a[href='page']");
-		Assert.Equal("note-link", link.GetAttribute("class"));
+		await Assert.That(link.GetAttribute("class")).IsEqualTo("note-link");
 	}
 }

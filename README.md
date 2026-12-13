@@ -140,3 +140,24 @@ Alternatively, you can provide delegates, like so :
 Our CLI tool aims at cutting down the menial tasks associated with implementing more advanced features of Molten Obsidian, allowing you to better focus on what matters, but also automating any of those integration tasks within you workflow.
 
 ### ***See: [Nodsoft.MoltenObsidian.Tool](/Nodsoft.MoltenObsidian.Tool)***
+
+## Running tests
+
+The core and Blazor test projects use [TUnit](https://tunit.dev/) and Microsoft.Testing.Platform.
+Install the SDK selected by `global.json` and the .NET 10 SDK (or ASP.NET Core Runtime 10.0) to test both supported frameworks.
+From the repository root, run:
+
+```shell
+dotnet test --report-trx --minimum-expected-tests 1
+```
+
+This runs both suites on .NET 10 and .NET 11 and writes reports under `TestResults`.
+To run one project and framework, use:
+
+```shell
+dotnet test --project Nodsoft.MoltenObsidian.Tests --framework net11.0
+```
+
+Microsoft.Testing.Platform options go directly after `dotnet test`; no `--` separator is needed.
+For coverage, add `--coverage --coverage-output-format cobertura`.
+The shared build workflow uses the same runner and rejects runs that discover no tests before NuGet publication.

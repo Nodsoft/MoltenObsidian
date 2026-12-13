@@ -14,7 +14,7 @@ public sealed class VaultNavigationHelpersTests
 	/// <summary>
 	/// Tests that a folder containing a "README.md" file returns it as the index note.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task GetIndexNoteAsync_WithReadmeMd_ReturnsNote()
 	{
 		// Arrange
@@ -25,14 +25,14 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await vault.Root.GetIndexNoteAsync();
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.Equal("README.md", result.Path);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result.Path).IsEqualTo("README.md");
 	}
 
 	/// <summary>
 	/// Tests that a folder containing an "index.md" file returns it as the index note.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task GetIndexNoteAsync_WithIndexMd_ReturnsNote()
 	{
 		// Arrange
@@ -43,17 +43,17 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await vault.Root.GetIndexNoteAsync();
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.Equal("index.md", result.Path);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result.Path).IsEqualTo("index.md");
 	}
 
 	/// <summary>
 	/// Tests that "README.md" detection is case-insensitive.
 	/// </summary>
-	[Theory]
-	[InlineData("readme.md")]
-	[InlineData("Readme.md")]
-	[InlineData("README.MD")]
+	[Test]
+	[Arguments("readme.md")]
+	[Arguments("Readme.md")]
+	[Arguments("README.MD")]
 	public async Task GetIndexNoteAsync_ReadmeMdCaseInsensitive_ReturnsNote(string filename)
 	{
 		// Arrange
@@ -64,16 +64,16 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await vault.Root.GetIndexNoteAsync();
 
 		// Assert
-		Assert.NotNull(result);
+		await Assert.That(result).IsNotNull();
 	}
 
 	/// <summary>
 	/// Tests that "index.md" detection is case-insensitive.
 	/// </summary>
-	[Theory]
-	[InlineData("index.md")]
-	[InlineData("Index.md")]
-	[InlineData("INDEX.MD")]
+	[Test]
+	[Arguments("index.md")]
+	[Arguments("Index.md")]
+	[Arguments("INDEX.MD")]
 	public async Task GetIndexNoteAsync_IndexMdCaseInsensitive_ReturnsNote(string filename)
 	{
 		// Arrange
@@ -84,13 +84,13 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await vault.Root.GetIndexNoteAsync();
 
 		// Assert
-		Assert.NotNull(result);
+		await Assert.That(result).IsNotNull();
 	}
 
 	/// <summary>
 	/// Tests that a folder with no index note returns null.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task GetIndexNoteAsync_NoIndexNote_ReturnsNull()
 	{
 		// Arrange
@@ -101,13 +101,13 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await vault.Root.GetIndexNoteAsync();
 
 		// Assert
-		Assert.Null(result);
+		await Assert.That(result).IsNull();
 	}
 
 	/// <summary>
 	/// Tests that an empty folder returns null.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task GetIndexNoteAsync_EmptyFolder_ReturnsNull()
 	{
 		// Arrange
@@ -117,14 +117,14 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await vault.Root.GetIndexNoteAsync();
 
 		// Assert
-		Assert.Null(result);
+		await Assert.That(result).IsNull();
 	}
 
 	/// <summary>
 	/// Tests that an index note with frontmatter setting "moltenobsidian:index:enabled" to false
 	/// is not returned as the index note.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task GetIndexNoteAsync_DisabledByFrontmatter_ReturnsNull()
 	{
 		// Arrange
@@ -143,14 +143,14 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await vault.Root.GetIndexNoteAsync();
 
 		// Assert
-		Assert.Null(result);
+		await Assert.That(result).IsNull();
 	}
 
 	/// <summary>
 	/// Tests that an index note with frontmatter not setting "moltenobsidian:index:enabled"
 	/// is returned normally.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task GetIndexNoteAsync_FrontmatterWithoutIndexKey_ReturnsNote()
 	{
 		// Arrange
@@ -169,13 +169,13 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await vault.Root.GetIndexNoteAsync();
 
 		// Assert
-		Assert.NotNull(result);
+		await Assert.That(result).IsNotNull();
 	}
 
 	/// <summary>
 	/// Tests that an index note inside a subfolder is also correctly detected.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task GetIndexNoteAsync_IndexNoteInSubfolder_ReturnsNote()
 	{
 		// Arrange
@@ -188,7 +188,7 @@ public sealed class VaultNavigationHelpersTests
 		IVaultNote? result = await subfolder!.GetIndexNoteAsync();
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.Equal("section/README.md", result.Path);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result.Path).IsEqualTo("section/README.md");
 	}
 }

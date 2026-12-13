@@ -12,8 +12,8 @@ public sealed class ObsidianDependencyInjectionExtensionsTests
 	/// Tests that <see cref="ObsidianDependencyInjectionExtensions.AddMoltenObsidianBlazorIntegration"/>
 	/// registers <see cref="VaultRouterFactory"/> as a singleton service.
 	/// </summary>
-	[Fact]
-	public void AddMoltenObsidianBlazorIntegration_RegistersVaultRouterFactory()
+	[Test]
+	public async Task AddMoltenObsidianBlazorIntegration_RegistersVaultRouterFactory()
 	{
 		// Arrange
 		ServiceCollection services = new();
@@ -24,15 +24,15 @@ public sealed class ObsidianDependencyInjectionExtensionsTests
 
 		// Assert
 		VaultRouterFactory? factory = provider.GetService<VaultRouterFactory>();
-		Assert.NotNull(factory);
+		await Assert.That(factory).IsNotNull();
 	}
 
 	/// <summary>
 	/// Tests that <see cref="VaultRouterFactory"/> is registered as a singleton
 	/// (the same instance is returned on successive resolutions).
 	/// </summary>
-	[Fact]
-	public void AddMoltenObsidianBlazorIntegration_VaultRouterFactory_IsSingleton()
+	[Test]
+	public async Task AddMoltenObsidianBlazorIntegration_VaultRouterFactory_IsSingleton()
 	{
 		// Arrange
 		ServiceCollection services = new();
@@ -44,15 +44,15 @@ public sealed class ObsidianDependencyInjectionExtensionsTests
 		VaultRouterFactory second = provider.GetRequiredService<VaultRouterFactory>();
 
 		// Assert – singleton: same instance every time
-		Assert.Same(first, second);
+		await Assert.That(second).IsSameReferenceAs(first);
 	}
 
 	/// <summary>
 	/// Tests that <see cref="ObsidianDependencyInjectionExtensions.AddMoltenObsidianBlazorIntegration"/>
 	/// returns the same <see cref="IServiceCollection"/> instance to allow call chaining.
 	/// </summary>
-	[Fact]
-	public void AddMoltenObsidianBlazorIntegration_ReturnsServiceCollection()
+	[Test]
+	public async Task AddMoltenObsidianBlazorIntegration_ReturnsServiceCollection()
 	{
 		// Arrange
 		ServiceCollection services = new();
@@ -61,6 +61,6 @@ public sealed class ObsidianDependencyInjectionExtensionsTests
 		IServiceCollection result = services.AddMoltenObsidianBlazorIntegration();
 
 		// Assert
-		Assert.Same(services, result);
+		await Assert.That(result).IsSameReferenceAs(services);
 	}
 }

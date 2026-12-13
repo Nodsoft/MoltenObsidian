@@ -8,7 +8,7 @@ namespace Nodsoft.MoltenObsidian.Tests.Vaults.FileSystem;
 /// Provides tests for the <see cref="FileSystemVault"/> class.
 /// </summary>
 /// <seealso cref="FileSystemVault"/>
-[Collection(nameof(FileSystemVault))]
+[ClassDataSource<FileSystemVaultFixture>(Shared = SharedType.PerClass)]
 public sealed class FileSystemVaultTests
 {
     private readonly FileSystemVaultFixture _fixture;
@@ -25,8 +25,8 @@ public sealed class FileSystemVaultTests
     /// <summary>
     /// Tests the creation of a <see cref="FileSystemVault"/> from a directory.
     /// </summary>
-    [Fact]
-    public void FromDirectory_Existing_Nominal()
+    [Test]
+    public async Task FromDirectory_Existing_Nominal()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
@@ -34,19 +34,19 @@ public sealed class FileSystemVaultTests
         
         // Act
         // Assert
-        Assert.NotNull(vault);
-        Assert.NotNull(vault.Root);
-        Assert.Equal("TestVault", vault.Name);
-        Assert.Equal("TestVault", root.Name);
-        Assert.Equal(_fixture.DirectoryInfo, root.PhysicalDirectoryInfo);
-        Assert.Equal("", root.Path);
+        await Assert.That(vault).IsNotNull();
+        await Assert.That(vault.Root).IsNotNull();
+        await Assert.That(vault.Name).IsEqualTo("TestVault");
+        await Assert.That(root.Name).IsEqualTo("TestVault");
+        await Assert.That(root.PhysicalDirectoryInfo).IsEqualTo(_fixture.DirectoryInfo);
+        await Assert.That(root.Path).IsEqualTo("");
     }
     
     /// <summary>
     /// Tests the creation of a <see cref="FileSystemVault"/> from a directory that does not exist.
     /// </summary>
-    [Fact]
-    public void FromDirectory_NonExistent_ThrowsDirectoryNotFoundException()
+    [Test]
+    public async Task FromDirectory_NonExistent_ThrowsDirectoryNotFoundException()
     {
         // Arrange
         DirectoryInfo nonExistentFolder = new("NonExistentFolder");
@@ -56,18 +56,18 @@ public sealed class FileSystemVaultTests
         Action act = () => FileSystemVault.FromDirectory(nonExistentFolder);
         
         // Assert
-        Assert.False(nonExistentFolder.Exists);
-        Assert.Throws<DirectoryNotFoundException>(act);
+        await Assert.That(nonExistentFolder.Exists).IsFalse();
+        await Assert.That(act).ThrowsExactly<DirectoryNotFoundException>();
     }
     
     /// <summary>
     /// Tests the retrieval of a file from a <see cref="FileSystemVault"/>.
     /// </summary>
     /// <param name="path">The path of the file to retrieve.</param>
-    [Theory]
-    [InlineData("README.md")]
-    [InlineData("VeryNiceFolder/Hidden Note.md")]
-    public void GetFile_Nominal(string path)
+    [Test]
+    [Arguments("README.md")]
+    [Arguments("VeryNiceFolder/Hidden Note.md")]
+    public async Task GetFile_Nominal(string path)
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
@@ -76,15 +76,15 @@ public sealed class FileSystemVaultTests
         IVaultFile? file = vault.GetFile(path);
         
         // Assert
-        Assert.NotNull(file);
-        Assert.Equal(path, file.Path);
+        await Assert.That(file).IsNotNull();
+        await Assert.That(file.Path).IsEqualTo(path);
     }
     
     /// <summary>
     /// Tests the retrieval of a non-existent file from a <see cref="FileSystemVault"/>.
     /// </summary>
-    [Fact]
-    public void GetFile_FileDoesNotExist()
+    [Test]
+    public async Task GetFile_FileDoesNotExist()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
@@ -93,16 +93,16 @@ public sealed class FileSystemVaultTests
         IVaultFile? file = vault.GetFile("NonExistentFile.txt");
         
         // Assert
-        Assert.Null(file);
+        await Assert.That(file).IsNull();
     }
     
     /// <summary>
     /// Tests the retrieval of a directory from a <see cref="FileSystemVault"/>.
     /// </summary>
     /// <param name="path">The path of the directory to retrieve.</param>
-    [Theory]
-    [InlineData("VeryNiceFolder")]
-    public void GetDirectory_Nominal(string path)
+    [Test]
+    [Arguments("VeryNiceFolder")]
+    public async Task GetDirectory_Nominal(string path)
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
@@ -111,15 +111,15 @@ public sealed class FileSystemVaultTests
         IVaultFolder? folder = vault.GetFolder(path);
         
         // Assert
-        Assert.NotNull(folder);
-        Assert.Equal(path, folder.Path);
+        await Assert.That(folder).IsNotNull();
+        await Assert.That(folder.Path).IsEqualTo(path);
     }
     
     /// <summary>
     /// Tests the retrieval of a non-existent directory from a <see cref="FileSystemVault"/>.
     /// </summary>
-    [Fact]
-    public void GetDirectory_NonExistent_Nominal()
+    [Test]
+    public async Task GetDirectory_NonExistent_Nominal()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
@@ -128,14 +128,14 @@ public sealed class FileSystemVaultTests
         IVaultFolder? folder = vault.GetFolder("NonExistentFolder");
         
         // Assert
-        Assert.Null(folder);
+        await Assert.That(folder).IsNull();
     }
     
     /// <summary>
     /// Tests the retrieval of an ignored folder from a <see cref="FileSystemVault"/>.
     /// </summary>
-    [Fact]
-    public void GetDirectory_IgnoredFolder_Nominal()
+    [Test]
+    public async Task GetDirectory_IgnoredFolder_Nominal()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
@@ -145,16 +145,16 @@ public sealed class FileSystemVaultTests
         IVaultFolder? folder = vault.GetFolder(path);
         
         // Assert
-        Assert.Null(folder);
-        Assert.Contains(path, vault.ExcludedFolders);
-        
+        await Assert.That(folder).IsNull();
+        await Assert.That(vault.ExcludedFolders).Contains(path);
+
     }
     
     /// <summary>
     /// Tests the correct typing of a Markdown file as a note.
     /// </summary>
-    [Fact]
-    public void GetFile_FileIsNote_Nominal()
+    [Test]
+    public async Task GetFile_FileIsNote_Nominal()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
@@ -163,16 +163,16 @@ public sealed class FileSystemVaultTests
         IVaultFile? file = vault.GetFile("VeryNiceFolder/Hidden Note.md");
         
         // Assert
-        Assert.NotNull(file);
-        Assert.Equal("text/markdown", file.ContentType);
-        Assert.IsAssignableFrom<IVaultNote>(file);
-        Assert.IsType<FileSystemVaultNote>(file);
+        await Assert.That(file).IsNotNull();
+        await Assert.That(file.ContentType).IsEqualTo("text/markdown");
+        await Assert.That(file).IsAssignableTo<IVaultNote>();
+        await Assert.That(file).IsTypeOf<FileSystemVaultNote>();
     }
     
     /// <summary>
     /// Tests the content of a note file.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task GetNoteContent_SimpleNote_Nominal()
     {
         // Arrange
@@ -180,19 +180,19 @@ public sealed class FileSystemVaultTests
         IVaultNote note = vault.Notes["VeryNiceFolder/Hidden Note.md"];
         
         // Act
-        string content = await note.ReadDocumentAsync(ct: TestContext.Current.CancellationToken);
+        string content = await note.ReadDocumentAsync(ct: TestContext.Current!.Execution.CancellationToken);
         
         
         
         // Assert
-        Assert.NotNull(note);
-        Assert.Equal(/*lang=md*/$"This is a hidden note!{Environment.NewLine}Not at all.{Environment.NewLine}It's just in a folder.", content);
+        await Assert.That(note).IsNotNull();
+        await Assert.That(content).IsEqualTo($"This is a hidden note!{Environment.NewLine}Not at all.{Environment.NewLine}It's just in a folder.");
     }
     
     /// <summary>
     /// Tests the HTML conversion of a note, containing tags and internal links.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task GetNoteContent_ComplexNote_Nominal()
     {
         // Arrange
@@ -200,24 +200,18 @@ public sealed class FileSystemVaultTests
         IVaultNote note = vault.Notes["README.md"];
         
         // Act
-        ObsidianText content = await note.ReadDocumentAsync(ct: TestContext.Current.CancellationToken);
+        ObsidianText content = await note.ReadDocumentAsync(ct: TestContext.Current!.Execution.CancellationToken);
         
         // Assert
-        Assert.NotNull(note);
-        
-        Assert.Equal(
-            /*lang=md*/$"# README{Environment.NewLine}{Environment.NewLine}" +
+        await Assert.That(note).IsNotNull();
+
+        await Assert.That(content.Text).IsEqualTo($"# README{Environment.NewLine}{Environment.NewLine}" +
                        $"This is a test vault, meant to be used with the `Nodsoft.MoltenObsidian.Tests` project's test suite.{Environment.NewLine}{Environment.NewLine}" +
-                       $"## See also :{Environment.NewLine}{Environment.NewLine}Check out this #cool_tag and #cooler_tag, and my [[Hidden Note]].", 
-            content
-        );
-        
-        Assert.Equal(
-            /*lang=html*/"<h1 id=\"readme\">README</h1>\n<p>This is a test vault, meant to be used with the <code>Nodsoft.MoltenObsidian.Tests</code> project's test suite.</p>\n" +
+                       $"## See also :{Environment.NewLine}{Environment.NewLine}Check out this #cool_tag and #cooler_tag, and my [[Hidden Note]].");
+
+        await Assert.That(content.ToHtml()).IsEqualTo("<h1 id=\"readme\">README</h1>\n<p>This is a test vault, meant to be used with the <code>Nodsoft.MoltenObsidian.Tests</code> project's test suite.</p>\n" +
             /*lang=html*/"<h2 id=\"see-also\">See also :</h2>\n<p>Check out this <span class=\"tag moltenobsidian-tag\" data-name=\"cool_tag\">cool_tag</span> and <span class=\"tag moltenobsidian-tag\" data-name=\"cooler_tag\">cooler_tag</span>, " +
-            /*lang=html*/"and my <a href=\"VeryNiceFolder/Hidden%20Note\" title=\"Hidden Note\">Hidden Note</a>.</p>\n",
-            content.ToHtml()
-        );
-        
+            /*lang=html*/"and my <a href=\"VeryNiceFolder/Hidden%20Note\" title=\"Hidden Note\">Hidden Note</a>.</p>\n");
+
     }
 }
