@@ -73,6 +73,9 @@ public sealed class HttpVaultServerFixture : IAsyncInitializer, IAsyncDisposable
 
         _app = builder.Build();
 
+        // Keep the generated manifest out of the directory watched by parallel vault tests.
+        _app.MapGet($"/{RemoteVaultManifest.ManifestFileName}",
+            () => Results.Json(Manifest, JsonSerializerOptions.Default));
         _app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new PhysicalFileProvider(RootDirectory.FullName),
@@ -89,9 +92,6 @@ public sealed class HttpVaultServerFixture : IAsyncInitializer, IAsyncDisposable
     public async Task InitializeAsync()
     {
         Manifest = await BuildManifestAsync(RootDirectory);
-        string manifestPath = Path.Combine(RootDirectory.FullName, RemoteVaultManifest.ManifestFileName);
-        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(Manifest));
-        
         await _app.StartAsync();
         
         Client = CreateClient();
@@ -119,7 +119,7 @@ public sealed class HttpVaultServerFixture : IAsyncInitializer, IAsyncDisposable
 
     private static async ValueTask<RemoteVaultManifest> BuildManifestAsync(DirectoryInfo root)
     {
-        FileSystemVault fileVault = FileSystemVault.FromDirectory(root);
+        using FileSystemVault fileVault = FileSystemVault.FromDirectory(root);
         return await VaultManifestGenerator.GenerateManifestAsync(fileVault);
     }
 

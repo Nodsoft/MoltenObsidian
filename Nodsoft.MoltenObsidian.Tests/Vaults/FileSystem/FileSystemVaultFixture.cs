@@ -32,5 +32,5 @@ public sealed class FileSystemVaultFixture : IDisposable
     /// <summary>
     /// Disposes of the resources used by the fixture.
     /// </summary>
-    public void Dispose() { }
+    public void Dispose() => Vault.Dispose();
 }

@@ -34,6 +34,7 @@ public sealed class HttpRemoteVaultTests
 		await Assert.That(vault).IsNotNull();
 		await Assert.That(vault.Root).IsNotNull();
 		await Assert.That(vault.Root.Name).IsEqualTo("TestVault");
+		await Assert.That(vault.Files.Keys).IsEquivalentTo(_fixture.Manifest.Files.Select(f => f.Path));
 	}
 
 	/// <summary>
