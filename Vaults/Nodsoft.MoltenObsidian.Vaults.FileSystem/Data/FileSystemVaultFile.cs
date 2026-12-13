@@ -1,4 +1,4 @@
-﻿using Nodsoft.MoltenObsidian.Vault;
+using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Vaults.FileSystem.Data;
 
@@ -9,17 +9,16 @@ internal class FileSystemVaultFile : FileSystemVaultEntityBase, IVaultFile
 {
 	protected FileSystemVaultFile(FileInfo file, IVaultFolder parent, IVault vault) : base(file, parent, vault)
 	{
-		ContentType = MimeTypes.GetMimeType(fileName: file.Name);
 	}
 
-	public virtual string ContentType { get; }
+	public virtual string ContentType => MimeTypes.GetMimeType(fileName: Name);
 
 	private string FullPath => System.IO.Path.Join(((FileSystemVaultFolder)Vault.Root).PhysicalDirectoryInfo.FullName, Path);
 
 	public ValueTask<Stream> OpenReadAsync() => new(File.OpenRead(FullPath));
 	
 	public static FileSystemVaultFile Create(FileInfo file, IVaultFolder parent, IVault vault) 
-		=> file.Extension is ".md"
+		=> file.Extension.Equals(".md", StringComparison.OrdinalIgnoreCase)
 			? new FileSystemVaultNote(file, parent, vault) 
 			: new FileSystemVaultFile(file, parent, vault);
 	
@@ -37,21 +36,13 @@ internal class FileSystemVaultFile : FileSystemVaultEntityBase, IVaultFile
 	public static async ValueTask<FileSystemVaultFile> WriteFileAsync(string path, Stream content, IVaultFolder parent, FileSystemVault vault)
 	{
 		string fullPath = System.IO.Path.Join(((FileSystemVaultFolder)vault.Root).PhysicalDirectoryInfo.FullName, path);
-		bool fileExists = File.Exists(fullPath);
 		
 		await using FileStream fs = File.Open(fullPath, FileMode.Create, FileAccess.Write);
 		await content.CopyToAsync(fs);
 		fs.Flush();
 		
-		FileSystemVaultFile file = parent.Files.FirstOrDefault(f => f.Path == path) as FileSystemVaultFile 
-		    ?? Create(new(fullPath), parent, vault);
-
-		if (!fileExists)
-		{
-			(parent as FileSystemVaultFolder)?.AddChildReference(file);
-		}
-		
-		return file;
+		// The vault attaches the result under its watcher lock after the write completes.
+		return Create(new(fullPath), parent, vault);
 	}
 
 	/// <summary>

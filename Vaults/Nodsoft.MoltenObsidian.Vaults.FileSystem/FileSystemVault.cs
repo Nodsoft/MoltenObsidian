@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using JetBrains.Annotations;
 using Nodsoft.MoltenObsidian.Vault;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem.Data;
@@ -8,7 +8,7 @@ namespace Nodsoft.MoltenObsidian.Vaults.FileSystem;
 /// <summary>
 /// Provides a filesystem based implementation of the <see cref="IVault"/> interface.
 /// </summary>
-public sealed class FileSystemVault : IWritableVault
+public sealed class FileSystemVault : IWritableVault, IDisposable
 {
 	private readonly ConcurrentDictionary<string, IVaultFile> _files;
 	private readonly ConcurrentDictionary<string, IVaultFolder> _folders;
@@ -16,6 +16,10 @@ public sealed class FileSystemVault : IWritableVault
 
 	private readonly FileSystemWatcher _watcher;
 	private readonly DirectoryInfo _directoryInfo;
+	private readonly object _moveLock = new();
+
+	/// <summary>Stops monitoring the vault for filesystem changes.</summary>
+	public void Dispose() => _watcher.Dispose();
 
 	/// <summary>
 	/// Defines the filesystem folders ignored by this vault.
@@ -51,6 +55,131 @@ public sealed class FileSystemVault : IWritableVault
 
 	/// <inheritdoc />
 	public event IVault.VaultUpdateEventHandler? VaultUpdate;
+
+	/// <inheritdoc />
+	public async ValueTask<IVaultFolder> MoveFolderAsync(string sourcePath, string destinationPath)
+	{
+		sourcePath = NormalizeMovePath(sourcePath);
+		destinationPath = NormalizeMovePath(destinationPath);
+		IVaultFolder folder;
+		lock (_moveLock)
+		{
+			if (!_folders.ContainsKey(sourcePath))
+				throw new DirectoryNotFoundException("The source folder does not exist.");
+			if (destinationPath.StartsWith(sourcePath + "/", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+				throw new ArgumentException("A folder cannot be moved inside itself.", nameof(destinationPath));
+			FileSystemVaultFolder parent = GetMoveParent(destinationPath);
+			Directory.Move(PhysicalPath(sourcePath), PhysicalPath(destinationPath));
+			folder = (IVaultFolder)ApplyMove(sourcePath, destinationPath, parent)!;
+		}
+		if (VaultUpdate is not null) await VaultUpdate(this, new(UpdateType.Move, folder));
+		return folder;
+	}
+
+	/// <inheritdoc />
+	public async ValueTask<IVaultFile> MoveFileAsync(string sourcePath, string destinationPath)
+	{
+		sourcePath = NormalizeMovePath(sourcePath);
+		destinationPath = NormalizeMovePath(destinationPath);
+		IVaultFile file;
+		lock (_moveLock)
+		{
+			if (!_files.ContainsKey(sourcePath))
+				throw new FileNotFoundException("The source file does not exist.", sourcePath);
+			FileSystemVaultFolder parent = GetMoveParent(destinationPath);
+			File.Move(PhysicalPath(sourcePath), PhysicalPath(destinationPath));
+			file = (IVaultFile)ApplyMove(sourcePath, destinationPath, parent)!;
+		}
+		if (VaultUpdate is not null) await VaultUpdate(this, new(UpdateType.Move, file));
+		return file;
+	}
+
+	/// <inheritdoc />
+	public async ValueTask<IVaultNote> MoveNoteAsync(string sourcePath, string destinationPath)
+	{
+		sourcePath = NormalizeMovePath(sourcePath);
+		destinationPath = NormalizeMovePath(destinationPath);
+		if (!sourcePath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+			throw new ArgumentException("The source must be a Markdown file.", nameof(sourcePath));
+		if (!destinationPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+			throw new ArgumentException("The destination must be a Markdown file.", nameof(destinationPath));
+		return (IVaultNote)await MoveFileAsync(sourcePath, destinationPath);
+	}
+
+	private string PhysicalPath(string path) => Path.Join(_directoryInfo.FullName, path);
+
+	private FileSystemVaultFolder GetMoveParent(string destinationPath)
+	{
+		if (_files.ContainsKey(destinationPath) || _folders.ContainsKey(destinationPath)
+		    || File.Exists(PhysicalPath(destinationPath)) || Directory.Exists(PhysicalPath(destinationPath)))
+			throw new InvalidOperationException("An entity already exists at the destination.");
+		return FindMoveParent(destinationPath);
+	}
+
+	private FileSystemVaultFolder FindMoveParent(string path)
+	{
+		int separator = path.LastIndexOf('/');
+		return separator < 0 ? (FileSystemVaultFolder)Root
+			: _folders.TryGetValue(path[..separator], out IVaultFolder? parent) ? (FileSystemVaultFolder)parent
+			: throw new DirectoryNotFoundException("The destination parent does not exist.");
+	}
+
+	// Called under _moveLock by both the public API and the filesystem watcher.
+	private IVaultEntity? ApplyMove(string sourcePath, string destinationPath, FileSystemVaultFolder parent)
+	{
+		string name = destinationPath[(destinationPath.LastIndexOf('/') + 1)..];
+		if (_folders.TryGetValue(sourcePath, out IVaultFolder? sourceFolder))
+		{
+			var folders = _folders.Where(x => x.Key == sourcePath || x.Key.StartsWith(sourcePath + "/", StringComparison.Ordinal)).ToArray();
+			var files = _files.Where(x => x.Key.StartsWith(sourcePath + "/", StringComparison.Ordinal)).ToArray();
+			FileSystemVaultFolder folder = (FileSystemVaultFolder)sourceFolder;
+			((FileSystemVaultFolder)folder.Parent!).DeleteChildReference(folder);
+			folder.Name = name;
+			folder.Parent = parent;
+			parent.AddChildReference(folder);
+			foreach (var item in folders) _folders.TryRemove(item.Key, out _);
+			foreach (var item in files)
+			{
+				_files.TryRemove(item.Key, out _);
+				_notes.TryRemove(item.Key, out _);
+			}
+			foreach (var item in folders) _folders[item.Value.Path] = item.Value;
+			foreach (var item in files)
+			{
+				_files[item.Value.Path] = item.Value;
+				if (item.Value is IVaultNote note) _notes[note.Path] = note;
+			}
+			return folder;
+		}
+		if (_files.TryRemove(sourcePath, out IVaultFile? sourceFile))
+		{
+			_notes.TryRemove(sourcePath, out _);
+			FileSystemVaultFile file = (FileSystemVaultFile)sourceFile;
+			((FileSystemVaultFolder)file.Parent!).DeleteChildReference(file);
+			if ((file is IVaultNote) != destinationPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+				file = FileSystemVaultFile.Create(new(PhysicalPath(destinationPath)), parent, this);
+			else
+			{
+				file.Name = name;
+				file.Parent = parent;
+			}
+			parent.AddChildReference(file);
+			_files[destinationPath] = file;
+			if (file is IVaultNote note) _notes[destinationPath] = note;
+			return file;
+		}
+		return null;
+	}
+
+	private static string NormalizeMovePath(string path)
+	{
+		path = NormalizePath(path);
+		if (path.Split('/').Any(segment => string.IsNullOrWhiteSpace(segment) || segment is "." or ".."
+		        || segment.IndexOfAny(['\\', ':', '\0', '<', '>', '"', '|', '?', '*']) >= 0
+		        || segment.EndsWith('.') || segment.EndsWith(' ')))
+			throw new ArgumentException("The specified path is invalid.", nameof(path));
+		return path;
+	}
 
 	/// <summary>
 	/// Provides a dictionary of file change locks, by last datetime modified.
@@ -156,38 +285,35 @@ public sealed class FileSystemVault : IWritableVault
         _watcher.Renamed += OnItemRenamed;
     }
 
-	private static bool IsDirectory(string path)
-	{
-		FileAttributes attr = File.GetAttributes(path);
-		return (attr & FileAttributes.Directory) is FileAttributes.Directory;
-	}
-	
 	private string ToRelativePath(string fullPath) => fullPath[(_directoryInfo.FullName.Length + 1)..].Replace('\\', '/');
 	
 	private void OnItemCreated(object sender, FileSystemEventArgs e) => OnItemCreatedAsync(sender, e).AsTask().GetAwaiter().GetResult();
 	private async ValueTask OnItemCreatedAsync(object sender, FileSystemEventArgs e)
 	{
 		string relativePath = ToRelativePath(e.FullPath);
-		
-		if (IsDirectory(e.FullPath))
+		IVaultEntity entity;
+		lock (_moveLock)
 		{
-			FileSystemVaultFolder folder = new(new(e.FullPath), Root.FindFurthestParent(relativePath), this);
-			_folders.TryAdd(folder.Name, folder);
-
-			await (VaultUpdate?.Invoke(this, new(UpdateType.Add, folder)) ?? new());
-		}
-		else
-		{
-			FileSystemVaultFile file = FileSystemVaultFile.Create(new(e.FullPath), Root.FindFurthestParent(relativePath), this);
-			_files.TryAdd(file.Path, file);
-			
-			if (file is IVaultNote note)
+			if (_folders.ContainsKey(relativePath) || _files.ContainsKey(relativePath)) return;
+			if (!Path.Exists(e.FullPath)) return; // It may already have been moved or deleted.
+			FileSystemVaultFolder parent = FindMoveParent(relativePath);
+			if (Directory.Exists(e.FullPath))
 			{
-				_notes.TryAdd(file.Path, note);
+				FileSystemVaultFolder folder = new(new(e.FullPath), parent, this);
+				_folders.TryAdd(relativePath, folder);
+				entity = folder;
 			}
-
-			await (VaultUpdate?.Invoke(this, new(UpdateType.Add, file)) ?? new());
+			else
+			{
+				FileSystemVaultFile file = FileSystemVaultFile.Create(new(e.FullPath), parent, this);
+				_files.TryAdd(relativePath, file);
+				if (file is IVaultNote note) _notes.TryAdd(relativePath, note);
+				entity = file;
+			}
+			if (!parent.Subfolders.Cast<IVaultEntity>().Concat(parent.Files).Any(x => x.Path == relativePath))
+				parent.AddChildReference(entity);
 		}
+		if (VaultUpdate is not null) await VaultUpdate(this, new(UpdateType.Add, entity));
 	}
 	
 	private void OnItemRenamed(object sender, RenamedEventArgs e) => OnItemRenamedAsync(sender, e).AsTask().GetAwaiter().GetResult();
@@ -195,28 +321,14 @@ public sealed class FileSystemVault : IWritableVault
 	{
 		string relativePath = ToRelativePath(e.FullPath);
 		string oldRelativePath = ToRelativePath(e.OldFullPath);
-		
-		if (IsDirectory(e.FullPath))
+		IVaultEntity? entity;
+		lock (_moveLock)
 		{
-			if (_folders.TryRemove(oldRelativePath, out IVaultFolder? folder))
-			{
-				_folders.TryAdd(relativePath, folder);
-				await (VaultUpdate?.Invoke(this, new(UpdateType.Move, folder)) ?? new());
-			}
+			// An API move has already updated the indexes before releasing the lock.
+			if (!_folders.ContainsKey(oldRelativePath) && !_files.ContainsKey(oldRelativePath)) return;
+			entity = ApplyMove(oldRelativePath, relativePath, FindMoveParent(relativePath));
 		}
-		else
-		{
-			if (_files.TryRemove(oldRelativePath, out IVaultFile? file))
-			{
-				_files.TryAdd(relativePath, file);
-				await (VaultUpdate?.Invoke(this, new(UpdateType.Move, file)) ?? new());
-			}
-			
-			if (_notes.TryRemove(oldRelativePath, out IVaultNote? note))
-			{
-				_notes.TryAdd(relativePath, note);
-			}
-		}
+		if (entity is not null && VaultUpdate is not null) await VaultUpdate(this, new(UpdateType.Move, entity));
 	}
 	
 	private void OnItemChanged(object sender, FileSystemEventArgs e) => OnItemChangedAsync(sender, e).AsTask().GetAwaiter().GetResult();
@@ -227,7 +339,8 @@ public sealed class FileSystemVault : IWritableVault
 		
 		string relativePath = ToRelativePath(e.FullPath);
 		
-		if (IsDirectory(e.FullPath))
+		if (!Path.Exists(e.FullPath)) return;
+		if (Directory.Exists(e.FullPath))
 		{
 			if (_folders.TryGetValue(relativePath, out IVaultFolder? folder))
 			{
@@ -272,59 +385,47 @@ public sealed class FileSystemVault : IWritableVault
 	private async ValueTask OnItemDeletedAsync(object sender, FileSystemEventArgs e)
 	{
 		string relativePath = ToRelativePath(e.FullPath);
-		
-		if (_folders.TryRemove(relativePath, out IVaultFolder? folder))
+		IVaultEntity? entity = null;
+		lock (_moveLock)
 		{
-			await (VaultUpdate?.Invoke(this, new(UpdateType.Remove, folder)) ?? new());
+			if (_folders.TryRemove(relativePath, out IVaultFolder? folder)) entity = folder;
+			else if (_files.TryRemove(relativePath, out IVaultFile? file))
+			{
+				_notes.TryRemove(relativePath, out _);
+				entity = file;
+			}
 		}
-		else if (_files.TryRemove(relativePath, out IVaultFile? file))
-		{
-			_notes.TryRemove(relativePath, out _);
-			await (VaultUpdate?.Invoke(this, new(UpdateType.Remove, file)) ?? new());
-		}
+		if (entity is not null && VaultUpdate is not null) await VaultUpdate(this, new(UpdateType.Remove, entity));
 	}
 	
 	/// <inheritdoc />
 	public ValueTask<IVaultFolder> CreateFolderAsync(string path)
 	{
-		// First checks : Strip leading slashes and make sure the path is valid
-		path = NormalizePath(path);
-		
-		// Second checks : Does the folder already exist?
-		if (Folders.TryGetValue(path, out IVaultFolder? existing))
+		lock (_moveLock)
 		{
-			return ValueTask.FromResult(existing);
-		}
-		
-		// Find the furthest folder that exists, and create the rest.
-		string[] segments = path.Split('/');
-		int furthestDepth = 0;
-		IVaultFolder furthestFolder = Root;
-		
-		for (int i = 0; i < segments.Length; i++)
-		{
-			string currentPath = string.Join('/', segments[..i]);
+			// First checks : Strip leading slashes and make sure the path is valid
+			path = NormalizePath(path);
 			
-			if (!Folders.TryGetValue(currentPath, out IVaultFolder? folder))
+			// Second checks : Does the folder already exist?
+			if (Folders.TryGetValue(path, out IVaultFolder? existing))
 			{
-				break;
+				return ValueTask.FromResult(existing);
 			}
-
-			furthestDepth = i;
-			furthestFolder = folder;
-		}
-		
-		// Now we need to create the rest of the folders
-		for (int i = furthestDepth; i < segments.Length; i++)
-		{
-			string currentPath = string.Join('/', segments[..i]);
 			
-			// Create the folder
-			furthestFolder = FileSystemVaultFolder.CreateFolder(currentPath, furthestFolder, this);
-			_folders.TryAdd(currentPath, furthestFolder);
+			string[] segments = path.Split('/');
+			IVaultFolder furthestFolder = Root;
+			for (int i = 0; i < segments.Length; i++)
+			{
+				string currentPath = string.Join('/', segments[..(i + 1)]);
+				if (!_folders.TryGetValue(currentPath, out IVaultFolder? existingFolder))
+				{
+					existingFolder = FileSystemVaultFolder.CreateFolder(currentPath, furthestFolder, this);
+					_folders.TryAdd(currentPath, existingFolder);
+				}
+				furthestFolder = existingFolder;
+			}
+			return new(furthestFolder);
 		}
-		
-		return new(furthestFolder);
 	}
 
 	/// <inheritdoc />
@@ -339,14 +440,13 @@ public sealed class FileSystemVault : IWritableVault
 		
 		// Write to file
 		FileSystemVaultFile created = await FileSystemVaultFile.WriteFileAsync(path, content, parent, this);
-		_files.TryAdd(path, created);
-		
-		if (created is IVaultNote note)
+		lock (_moveLock)
 		{
-			_notes.TryAdd(path, note);
+			IVaultFile file = _files.GetOrAdd(path, created);
+			if (!parent.Files.Contains(file)) ((FileSystemVaultFolder)parent).AddChildReference(file);
+			if (file is IVaultNote note) _notes.TryAdd(path, note);
+			return file;
 		}
-		
-		return created;
 	}
 
 	/// <inheritdoc />
