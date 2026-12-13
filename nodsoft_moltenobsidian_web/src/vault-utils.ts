@@ -1,9 +1,5 @@
 import type { VaultFile } from "moltenobsidian-ssg-client/vault-manifest";
 
-export function toRelativeVaultPath(path: string) {
-  return `../../public/vault/${path}`;
-}
-
 export class VaultNote {
   constructor(public readonly path: string) {
     
