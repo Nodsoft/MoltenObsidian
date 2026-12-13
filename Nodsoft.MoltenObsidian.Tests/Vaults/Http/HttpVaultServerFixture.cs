@@ -7,15 +7,16 @@ using Nodsoft.MoltenObsidian.Manifest;
 using Nodsoft.MoltenObsidian.Vault;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
 using Nodsoft.MoltenObsidian.Vaults.Http;
+using TUnit.Core.Interfaces;
 
 namespace Nodsoft.MoltenObsidian.Tests.Vaults.Http;
 
 /// <summary>
 /// Hosts a static HTTP server that serves a MoltenObsidian remote vault (manifest + files).
-/// Shared across all tests in the "HttpVault" collection.
+/// Shared across the HTTP vault tests.
 /// </summary>
 [UsedImplicitly]
-public sealed class HttpVaultServerFixture : IAsyncLifetime
+public sealed class HttpVaultServerFixture : IAsyncInitializer, IAsyncDisposable
 {
     /// <summary>
     /// The directory that the vault is based on.
@@ -61,7 +62,7 @@ public sealed class HttpVaultServerFixture : IAsyncLifetime
     /// </summary>
     public HttpVaultServerFixture()
     {
-        RootDirectory = new("Assets/TestVault");
+        RootDirectory = new(Path.Combine(AppContext.BaseDirectory, "Assets", "TestVault"));
 
         // 5. Start Kestrel on free port
         _port = GetFreeTcpPort();
@@ -85,7 +86,7 @@ public sealed class HttpVaultServerFixture : IAsyncLifetime
     public HttpClient CreateClient() => new() { BaseAddress = BaseUri };
 
     /// <inheritdoc />
-    public async ValueTask InitializeAsync()
+    public async Task InitializeAsync()
     {
         Manifest = await BuildManifestAsync(RootDirectory);
         string manifestPath = Path.Combine(RootDirectory.FullName, RemoteVaultManifest.ManifestFileName);
@@ -100,6 +101,7 @@ public sealed class HttpVaultServerFixture : IAsyncLifetime
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        Client.Dispose();
         await _app.StopAsync();
         await _app.DisposeAsync();
     }

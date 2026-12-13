@@ -13,8 +13,8 @@ public sealed class VaultRouterFactoryTests
 	/// <summary>
 	/// Tests that requesting a router for the same vault instance returns the same cached router.
 	/// </summary>
-	[Fact]
-	public void GetRouter_SameVaultInstance_ReturnsCachedRouter()
+	[Test]
+	public async Task GetRouter_SameVaultInstance_ReturnsCachedRouter()
 	{
 		// Arrange
 		InMemoryVault vault = new("TestVault");
@@ -25,14 +25,14 @@ public sealed class VaultRouterFactoryTests
 		VaultRouter second = factory.GetRouter(vault);
 
 		// Assert – must be the exact same instance
-		Assert.Same(first, second);
+		await Assert.That(second).IsSameReferenceAs(first);
 	}
 
 	/// <summary>
 	/// Tests that requesting routers for two distinct vault instances returns different routers.
 	/// </summary>
-	[Fact]
-	public void GetRouter_DifferentVaultInstances_ReturnsDifferentRouters()
+	[Test]
+	public async Task GetRouter_DifferentVaultInstances_ReturnsDifferentRouters()
 	{
 		// Arrange
 		InMemoryVault vault1 = new("Vault1");
@@ -44,13 +44,13 @@ public sealed class VaultRouterFactoryTests
 		VaultRouter router2 = factory.GetRouter(vault2);
 
 		// Assert – must be different instances
-		Assert.NotSame(router1, router2);
+		await Assert.That(router2).IsNotSameReferenceAs(router1);
 	}
 
 	/// <summary>
 	/// Tests that the router returned by the factory actually routes to the vault's contents.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task GetRouter_RouterRoutesToVaultContents()
 	{
 		// Arrange
@@ -63,15 +63,15 @@ public sealed class VaultRouterFactoryTests
 		IVaultEntity? result = router.RouteTo("doc");
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.IsAssignableFrom<IVaultNote>(result);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result).IsAssignableTo<IVaultNote>();
 	}
 
 	/// <summary>
 	/// Tests that the factory creates a new router for a previously unseen vault.
 	/// </summary>
-	[Fact]
-	public void GetRouter_NewVault_ReturnsNewRouter()
+	[Test]
+	public async Task GetRouter_NewVault_ReturnsNewRouter()
 	{
 		// Arrange
 		InMemoryVault vault = new("TestVault");
@@ -81,6 +81,6 @@ public sealed class VaultRouterFactoryTests
 		VaultRouter router = factory.GetRouter(vault);
 
 		// Assert
-		Assert.NotNull(router);
+		await Assert.That(router).IsNotNull();
 	}
 }

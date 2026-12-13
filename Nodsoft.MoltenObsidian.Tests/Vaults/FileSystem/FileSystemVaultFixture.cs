@@ -15,7 +15,7 @@ public sealed class FileSystemVaultFixture : IDisposable
     /// </summary>
     public FileSystemVaultFixture()
     {
-        DirectoryInfo = new("Assets/TestVault");
+        DirectoryInfo = new(Path.Combine(AppContext.BaseDirectory, "Assets", "TestVault"));
         Vault = FileSystemVault.FromDirectory(DirectoryInfo);
     }
 

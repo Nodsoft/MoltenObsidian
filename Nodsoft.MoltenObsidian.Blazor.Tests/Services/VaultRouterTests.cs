@@ -14,7 +14,7 @@ public sealed class VaultRouterTests
 	/// <summary>
 	/// Tests that routing to an existing folder returns the correct folder.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_ExistingFolder_ReturnsFolder()
 	{
 		// Arrange
@@ -26,15 +26,15 @@ public sealed class VaultRouterTests
 		IVaultEntity? result = router.RouteTo("notes");
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.IsAssignableFrom<IVaultFolder>(result);
-		Assert.Equal("notes", result.Path);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result).IsAssignableTo<IVaultFolder>();
+		await Assert.That(result.Path).IsEqualTo("notes");
 	}
 
 	/// <summary>
 	/// Tests that routing to an existing note (without ".md" extension) returns the correct note.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_ExistingNote_ReturnsNote()
 	{
 		// Arrange
@@ -46,15 +46,15 @@ public sealed class VaultRouterTests
 		IVaultEntity? result = router.RouteTo("hello");
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.IsAssignableFrom<IVaultNote>(result);
-		Assert.Equal("hello.md", result.Path);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result).IsAssignableTo<IVaultNote>();
+		await Assert.That(result.Path).IsEqualTo("hello.md");
 	}
 
 	/// <summary>
 	/// Tests that routing to an existing note in a subfolder returns the correct note.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_NoteInSubfolder_ReturnsNote()
 	{
 		// Arrange
@@ -66,16 +66,16 @@ public sealed class VaultRouterTests
 		IVaultEntity? result = router.RouteTo("notes/page");
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.IsAssignableFrom<IVaultNote>(result);
-		Assert.Equal("notes/page.md", result.Path);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result).IsAssignableTo<IVaultNote>();
+		await Assert.That(result.Path).IsEqualTo("notes/page.md");
 	}
 
 	/// <summary>
 	/// Tests that routing to a path that doesn't exist returns null.
 	/// </summary>
-	[Fact]
-	public void RouteTo_NonExistentPath_ReturnsNull()
+	[Test]
+	public async Task RouteTo_NonExistentPath_ReturnsNull()
 	{
 		// Arrange
 		InMemoryVault vault = new("TestVault");
@@ -85,13 +85,13 @@ public sealed class VaultRouterTests
 		IVaultEntity? result = router.RouteTo("does-not-exist");
 
 		// Assert
-		Assert.Null(result);
+		await Assert.That(result).IsNull();
 	}
 
 	/// <summary>
 	/// Tests that case-sensitive routing is preferred when an exact match is found.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_CaseSensitiveMatch_ReturnsEntity()
 	{
 		// Arrange
@@ -103,14 +103,14 @@ public sealed class VaultRouterTests
 		IVaultEntity? result = router.RouteTo("MyNote");
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.Equal("MyNote.md", result.Path);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result.Path).IsEqualTo("MyNote.md");
 	}
 
 	/// <summary>
 	/// Tests that case-insensitive fallback routing works when no exact match is found.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_CaseInsensitiveFallback_ReturnsEntity()
 	{
 		// Arrange
@@ -122,15 +122,15 @@ public sealed class VaultRouterTests
 		IVaultEntity? result = router.RouteTo("mynote");
 
 		// Assert
-		Assert.NotNull(result);
-		Assert.Equal("MyNote.md", result.Path);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result.Path).IsEqualTo("MyNote.md");
 	}
 
 	/// <summary>
 	/// Tests that the routing table is rebuilt when the vault raises an update event
 	/// for an entity addition.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_AfterVaultUpdate_ReflectsNewNote()
 	{
 		// Arrange
@@ -138,21 +138,21 @@ public sealed class VaultRouterTests
 		VaultRouter router = new(vault);
 
 		// Router is built before the note exists – should return null.
-		Assert.Null(router.RouteTo("new-note"));
+		await Assert.That(router.RouteTo("new-note")).IsNull();
 
 		// Act – add a note after the router was created.
 		await vault.WriteNoteAsync("new-note.md", Stream.Null);
 
 		// Assert – the router should pick up the new note after the vault update event.
 		IVaultEntity? result = router.RouteTo("new-note");
-		Assert.NotNull(result);
-		Assert.IsAssignableFrom<IVaultNote>(result);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result).IsAssignableTo<IVaultNote>();
 	}
 
 	/// <summary>
 	/// Tests that adding multiple notes are all registered in the routing table.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_MultipleNotes_AllRoutable()
 	{
 		// Arrange
@@ -163,16 +163,16 @@ public sealed class VaultRouterTests
 		VaultRouter router = new(vault);
 
 		// Act & Assert
-		Assert.NotNull(router.RouteTo("alpha"));
-		Assert.NotNull(router.RouteTo("beta"));
-		Assert.NotNull(router.RouteTo("gamma"));
+		await Assert.That(router.RouteTo("alpha")).IsNotNull();
+		await Assert.That(router.RouteTo("beta")).IsNotNull();
+		await Assert.That(router.RouteTo("gamma")).IsNotNull();
 	}
 
 	/// <summary>
 	/// Tests that routing to a note path that still has ".md" extension returns null,
 	/// since the routing table strips ".md" from note paths.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_NotePathWithExtension_ReturnsNull()
 	{
 		// Arrange
@@ -184,13 +184,13 @@ public sealed class VaultRouterTests
 		IVaultEntity? result = router.RouteTo("page.md");
 
 		// Assert – should be null because ".md" is stripped from routing table keys
-		Assert.Null(result);
+		await Assert.That(result).IsNull();
 	}
 
 	/// <summary>
 	/// Tests that a note with content can be read through the vault after routing.
 	/// </summary>
-	[Fact]
+	[Test]
 	public async Task RouteTo_NoteWithContent_ContentReadable()
 	{
 		// Arrange
@@ -203,9 +203,10 @@ public sealed class VaultRouterTests
 		IVaultEntity? result = router.RouteTo("readme");
 
 		// Assert
-		Assert.NotNull(result);
-		IVaultNote note = Assert.IsAssignableFrom<IVaultNote>(result);
-		string readContent = await note.ReadDocumentAsync(TestContext.Current.CancellationToken);
-		Assert.Equal(content, readContent);
+		await Assert.That(result).IsNotNull();
+		await Assert.That(result).IsAssignableTo<IVaultNote>();
+		IVaultNote note = (IVaultNote)result!;
+		string readContent = await note.ReadDocumentAsync(TestContext.Current!.Execution.CancellationToken);
+		await Assert.That(readContent).IsEqualTo(content);
 	}
 }

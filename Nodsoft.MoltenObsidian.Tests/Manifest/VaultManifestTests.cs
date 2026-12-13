@@ -2,15 +2,14 @@ using Nodsoft.MoltenObsidian.Manifest;
 using Nodsoft.MoltenObsidian.Tests.Vaults.FileSystem;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
 
-
 namespace Nodsoft.MoltenObsidian.Tests.Manifest;
 
 
 /// <summary>
 /// Provides tests for the vault manifest system
 /// </summary>
-[Collection("VaultManifest")]
-public sealed class VaultManifestTests : IClassFixture<FileSystemVaultFixture>
+[ClassDataSource<FileSystemVaultFixture>(Shared = SharedType.PerClass)]
+public sealed class VaultManifestTests
 {
     private readonly FileSystemVaultFixture _fixture;
 
@@ -26,88 +25,85 @@ public sealed class VaultManifestTests : IClassFixture<FileSystemVaultFixture>
     /// <summary>
     /// Tests that a vault manifest can be generated from a vault.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task GenerateManifest_Created()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
         
         // Act
-        RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current.CancellationToken);
+        RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current!.Execution.CancellationToken);
         
         // Assert
-        Assert.NotNull(manifest);
-        Assert.Equal(vault.Name, manifest.Name);
+        await Assert.That(manifest).IsNotNull();
+        await Assert.That(manifest.Name).IsEqualTo(vault.Name);
     }
     
     /// <summary>
     /// Tests that a vault manifest is equivalent in file paths to its source vault.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task GenerateManifest_EquivalentPaths()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
         
         // Act
-        RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current.CancellationToken);
+        RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current!.Execution.CancellationToken);
         
         // Assert
-        Assert.NotNull(manifest);
-        Assert.Equal(vault.Files.Count, manifest.Files.Count);
-        
-        Assert.Equivalent(
-            vault.Files.Select(f => f.Key), 
-            manifest.Files.Select(f => f.Path)
-        );
+        await Assert.That(manifest).IsNotNull();
+        await Assert.That(manifest.Files.Count).IsEqualTo(vault.Files.Count);
+
+        await Assert.That(manifest.Files.Select(f => f.Path)).IsEquivalentTo(vault.Files.Select(f => f.Key));
     }
     
     /// <summary>
     /// Tests that a vault manifest is equivalent in file sizes to its source vault.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task GenerateManifest_EquivalentSizes()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
         
         // Act
-        RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current.CancellationToken);
+        RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current!.Execution.CancellationToken);
         
         // Assert
-        Assert.NotNull(manifest);
-        Assert.Equal(vault.Files.Count, manifest.Files.Count);
-        await Assert.AllAsync(vault.Files, async f =>
+        await Assert.That(manifest).IsNotNull();
+        await Assert.That(manifest.Files.Count).IsEqualTo(vault.Files.Count);
+        foreach (var f in vault.Files)
         {
             ManifestFile manifestFile = manifest.Files.FirstOrDefault(mf => mf.Path == f.Key);
             await using Stream stream = await f.Value.OpenReadAsync();
 
-            Assert.Equal(stream.Length, manifestFile.Size);
-        });
+            await Assert.That(manifestFile.Size).IsEqualTo(stream.Length);
+        }
     }
     
     /// <summary>
     /// Tests that a vault manifest is equivalent in file hashes to its source vault.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task GenerateManifest_EquivalentHashes()
     {
         // Arrange
         FileSystemVault vault = _fixture.Vault;
         
         // Act
-        RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current.CancellationToken);
+        RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current!.Execution.CancellationToken);
         
         // Assert
-        Assert.NotNull(manifest);
-        Assert.Equal(vault.Files.Count, manifest.Files.Count);
-        await Assert.AllAsync(vault.Files, async f =>
+        await Assert.That(manifest).IsNotNull();
+        await Assert.That(manifest.Files.Count).IsEqualTo(vault.Files.Count);
+        foreach (var f in vault.Files)
         {
             ManifestFile manifestFile = manifest.Files.FirstOrDefault(mf => mf.Path == f.Key);
             await using Stream stream = await f.Value.OpenReadAsync();
-            string hash = await VaultManifestGenerator.HashDataAsync(stream, TestContext.Current.CancellationToken);
+            string hash = await VaultManifestGenerator.HashDataAsync(stream, TestContext.Current!.Execution.CancellationToken);
 
-            Assert.Equal(hash, manifestFile.Hash);
-        });
+            await Assert.That(manifestFile.Hash).IsEqualTo(hash);
+        }
     }
 }
