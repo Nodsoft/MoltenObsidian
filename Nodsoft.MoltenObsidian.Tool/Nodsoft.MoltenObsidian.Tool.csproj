@@ -3,9 +3,6 @@
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
 
-		<!--suppress MsbuildTargetFrameworkTagInspection, CheckTagEmptyBody -->
-		<TargetFrameworks>net8.0;net10.0</TargetFrameworks>
-
 		<PackAsTool>true</PackAsTool>
 		<ToolCommandName>moltenobsidian</ToolCommandName>
 		<Description>Utilitary CLI tool for Molten Obsidian, used for Vault manipulation purposes.</Description>

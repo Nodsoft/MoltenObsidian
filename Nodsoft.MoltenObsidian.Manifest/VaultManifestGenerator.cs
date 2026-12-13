@@ -65,18 +65,6 @@ public static class VaultManifestGenerator
 	/// <returns>The SHA256 hash of the stream.</returns>
 	internal static async ValueTask<string> HashDataAsync(Stream stream, CancellationToken ct = default)
 	{
-#if NET7_0_OR_GREATER
 		return Convert.ToBase64String(await SHA256.HashDataAsync(stream, ct));
-#else
-		byte[] fileBytes = new byte[stream.Length];
-		int readBytesCount = await stream.ReadAsync(fileBytes);
-		
-		if (readBytesCount != stream.Length)
-		{
-			throw new InvalidOperationException("The file could not be read.");
-		}
-		
-		return Convert.ToBase64String(SHA256.HashData(fileBytes));
-#endif
 	}
 }
