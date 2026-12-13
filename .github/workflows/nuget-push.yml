@@ -36,8 +36,8 @@ jobs:
       matrix:        
         # Sources to publish to
         nuget: [ 
-          { name: "NuGet", source: "https://api.nuget.org/v3/index.json", keyname: "NUGET_TOKEN" }, 
-          { name: "GitHub Packages", source: "https://nuget.pkg.github.com/Nodsoft", keyname: "GITHUB_TOKEN" } 
+          { name: "NuGet", source: "https://api.nuget.org/v3/index.json" },
+          { name: "GitHub Packages", source: "https://nuget.pkg.github.com/Nodsoft", keyname: "GITHUB_TOKEN" }
         ]
         
     # Actions pinned to commits to prevent supply-chain attacks.
@@ -72,18 +72,26 @@ jobs:
           string: ${{ steps.nbgv.outputs.PublicRelease }}
 
       - name: Attest build provenance for .(s)nupkgs
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         # Only once per package: take nuget provider
         if: matrix.nuget.name == 'NuGet'
         with:
           subject-path: "**/Release/*nupkg"
 
-      # Publish
+      - name: NuGet login (OIDC)
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        if: matrix.nuget.name == 'NuGet'
+        id: nuget_login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Publish packages to ${{ matrix.nuget.name }}
+        env:
+          PACKAGE_API_KEY: ${{ matrix.nuget.name == 'NuGet' && steps.nuget_login.outputs.NUGET_API_KEY || secrets[matrix.nuget.keyname] }}
         run: |
           dotnet nuget push "**/Release/*.nupkg" \
           --source "${{ matrix.nuget.source }}" \
           --symbol-source "${{ matrix.nuget.source }}" \
-          --api-key "${{ secrets[matrix.nuget.keyname] }}" \
-          --symbol-api-key "${{ secrets[matrix.nuget.keyname] }}" \
+          --api-key "$PACKAGE_API_KEY" \
+          --symbol-api-key "$PACKAGE_API_KEY" \
           --skip-duplicate
