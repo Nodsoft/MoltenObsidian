@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Generate docs manifest" type="ShConfigurationType">
-    <option name="SCRIPT_TEXT" value="moltenobsidian manifest generate &quot;./vault&quot; --output &quot;./src/assets/vault&quot; --ignore-file &quot;.gitignore&quot; --force --debug" />
+    <option name="SCRIPT_TEXT" value="node -e &quot;require('node:fs').mkdirSync('public/vault', { recursive: true })&quot; &amp;&amp; moltenobsidian manifest generate vault --output public/vault --ignore-file .gitignore --force --debug" />
     <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
     <option name="SCRIPT_PATH" value="" />
     <option name="SCRIPT_OPTIONS" value="" />

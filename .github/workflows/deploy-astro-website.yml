@@ -1,8 +1,11 @@
 name: Deploy Astro website to GitHub Pages
 
 on:
-  # Trigger the workflow every time you push to the `main` branch
-  # Using a different branch name? Replace `main` with your branch’s name
+  pull_request:
+    paths:
+      - 'nodsoft_moltenobsidian_web/**'
+      - 'nodsoft_moltenobsidian_ssg_client/**'
+      - '.github/workflows/deploy-astro-website.yml'
   push:
     branches: [ main, feature/web ]
     paths: 
@@ -12,11 +15,8 @@ on:
   # Allows you to run this workflow manually from the Actions tab on GitHub.
   workflow_dispatch:
 
-# Allow this job to clone the repo and create a page deployment
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   build:
@@ -35,40 +35,27 @@ jobs:
       - name: Install MoltenObsidian CLI
         run: dotnet tool install --global Nodsoft.MoltenObsidian.Tool
         
-      - name: Create output directory (recursive)
-        working-directory: "nodsoft_moltenobsidian_web"
-        run: mkdir -p "public/vault"
-
-      # The SSG command excludes the vault's manifest, so write it directly to the public output.
-      - name: Generate Vault manifest
-        working-directory: "nodsoft_moltenobsidian_web"
-        run: moltenobsidian manifest generate "vault" --output "public/vault" --force
-        
-      - name: Generate SSG assets
-        working-directory: "nodsoft_moltenobsidian_web"
-        run: |
-          moltenobsidian ssg generate \
-          --from-folder "vault" \
-          --output-path "public/vault" \
-          --ignored-files ".gitignore"
-        
-      - name: Install PNPM
-        run: npm install -g pnpm
-        
-      - name: Install dependencies
-        working-directory: "nodsoft_moltenobsidian_ssg_client"
-        run: pnpm recursive install --prod
-        
-      - name: Install, build, and upload
+      - name: Build, test, and upload the site
         uses: withastro/action@a8b97df764791eb61fbf3338ef713b0e61ae05c5 # v6.1.4
         with:
-          path: './nodsoft_moltenobsidian_web' # The root location of your Astro project inside the repository. (optional)
-          node-version: 22 # Astro 6 requires Node 22+
-          package-manager: pnpm@latest # The Node package manager that should be used to install dependencies and build your site. Automatically detected based on your lockfile. (optional)
+          path: './nodsoft_moltenobsidian_web'
+          node-version: 22
+          package-manager: pnpm@10.30.3
+          build-cmd: |
+            pnpm --dir ../nodsoft_moltenobsidian_ssg_client install --prod --frozen-lockfile
+            pnpm run generate
+            pnpm exec astro check
+            pnpm run build
+            pnpm exec playwright install --with-deps chromium
+            pnpm test
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     
     environment:
       name: github-pages
