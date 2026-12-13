@@ -41,6 +41,104 @@ public sealed class InMemoryVault : IWritableVault
     /// <inheritdoc />
     public event IVault.VaultUpdateEventHandler? VaultUpdate;
 
+    /// <inheritdoc />
+    public async ValueTask<IVaultFolder> MoveFolderAsync(string sourcePath, string destinationPath)
+    {
+        sourcePath = NormalizeMovePath(sourcePath);
+        destinationPath = NormalizeMovePath(destinationPath);
+        if (!_folders.TryGetValue(sourcePath, out IVaultFolder? source))
+            throw new DirectoryNotFoundException("The source folder does not exist.");
+        if (destinationPath.StartsWith(sourcePath + "/", StringComparison.Ordinal))
+            throw new ArgumentException("A folder cannot be moved inside itself.", nameof(destinationPath));
+        InMemoryVaultFolder parent = GetMoveParent(destinationPath);
+        var folders = _folders.Where(x => x.Key == sourcePath || x.Key.StartsWith(sourcePath + "/", StringComparison.Ordinal)).ToArray();
+        var files = _files.Where(x => x.Key.StartsWith(sourcePath + "/", StringComparison.Ordinal)).ToArray();
+        InMemoryVaultFolder folder = (InMemoryVaultFolder)source;
+        folder.Parent!.DeleteChildReference(folder);
+        folder.Name = destinationPath[(destinationPath.LastIndexOf('/') + 1)..];
+        folder.Parent = parent;
+        parent.AddChildReference(folder);
+        foreach (var item in folders) _folders.TryRemove(item.Key, out _);
+        foreach (var item in files)
+        {
+            _files.TryRemove(item.Key, out _);
+            _notes.TryRemove(item.Key, out _);
+        }
+        foreach (var item in folders) _folders[item.Value.Path] = item.Value;
+        foreach (var item in files)
+        {
+            _files[item.Value.Path] = item.Value;
+            if (item.Value is IVaultNote note) _notes[note.Path] = note;
+        }
+        if (!Setup && VaultUpdate is not null) await VaultUpdate(this, new(UpdateType.Move, folder));
+        return folder;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IVaultFile> MoveFileAsync(string sourcePath, string destinationPath)
+    {
+        sourcePath = NormalizeMovePath(sourcePath);
+        destinationPath = NormalizeMovePath(destinationPath);
+        if (!_files.TryGetValue(sourcePath, out IVaultFile? source))
+            throw new FileNotFoundException("The source file does not exist.", sourcePath);
+        InMemoryVaultFolder parent = GetMoveParent(destinationPath);
+        string name = destinationPath[(destinationPath.LastIndexOf('/') + 1)..];
+        InMemoryVaultFile file = (InMemoryVaultFile)source;
+        // Changing the Markdown extension also changes the entity's runtime type.
+        if ((file is IVaultNote) != destinationPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            using Stream content = await file.OpenReadAsync();
+            InMemoryVaultFile replacement = InMemoryVaultFile.Create(name, content, parent, this);
+            file.DeleteFile();
+            file = replacement;
+        }
+        else
+        {
+            file.Parent!.DeleteChildReference(file);
+            file.Name = name;
+            file.Parent = parent;
+        }
+        parent.AddChildReference(file);
+        _files.TryRemove(sourcePath, out _);
+        _notes.TryRemove(sourcePath, out _);
+        _files[destinationPath] = file;
+        if (file is IVaultNote note) _notes[destinationPath] = note;
+        if (!Setup && VaultUpdate is not null) await VaultUpdate(this, new(UpdateType.Move, file));
+        return file;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IVaultNote> MoveNoteAsync(string sourcePath, string destinationPath)
+    {
+        sourcePath = NormalizeMovePath(sourcePath);
+        destinationPath = NormalizeMovePath(destinationPath);
+        if (!sourcePath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The source must be a Markdown file.", nameof(sourcePath));
+        if (!destinationPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The destination must be a Markdown file.", nameof(destinationPath));
+        return (IVaultNote)await MoveFileAsync(sourcePath, destinationPath);
+    }
+
+    private InMemoryVaultFolder GetMoveParent(string destinationPath)
+    {
+        if (_files.ContainsKey(destinationPath) || _folders.ContainsKey(destinationPath))
+            throw new InvalidOperationException("An entity already exists at the destination.");
+        int separator = destinationPath.LastIndexOf('/');
+        return separator < 0 ? (InMemoryVaultFolder)Root
+            : _folders.TryGetValue(destinationPath[..separator], out IVaultFolder? parent) ? (InMemoryVaultFolder)parent
+            : throw new DirectoryNotFoundException("The destination parent does not exist.");
+    }
+
+    private static string NormalizeMovePath(string path)
+    {
+        path = NormalizePath(path);
+        if (path.Split('/').Any(segment => string.IsNullOrWhiteSpace(segment) || segment is "." or ".."
+                || segment.IndexOfAny(['\\', ':', '\0', '<', '>', '"', '|', '?', '*']) >= 0
+                || segment.EndsWith('.') || segment.EndsWith(' ')))
+            throw new ArgumentException("The specified path is invalid.", nameof(path));
+        return path;
+    }
+
     /// <summary>
     /// Initializes a new instance of the <see cref="InMemoryVault"/> class with a specified name and cache.
     /// </summary>
@@ -66,32 +164,20 @@ public sealed class InMemoryVault : IWritableVault
             return existing;
         }
         
-        // Find the furthest folder that exists, and create the rest.
+        // Walk from the root, reusing existing parents.
         string[] segments = path.Split('/');
-        int furthestDepth = 0;
         IVaultFolder furthestFolder = Root;
-		
-        for (int i = 0; i < segments.Length; i++)
-        {
-            string currentPath = string.Join('/', segments[..i]);
-			
-            if (!Folders.TryGetValue(currentPath, out IVaultFolder? folder))
-            {
-                break;
-            }
 
-            furthestDepth = i;
-            furthestFolder = folder;
-        }
-		
-        // Now we need to create the rest of the folders
-        for (int i = furthestDepth; i < segments.Length; i++)
+        for (int i = 0; i < segments.Length; i++)
         {
             string currentPath = string.Join('/', segments[..(i+1)]);
 			
-            // Create the folder
-            furthestFolder = InMemoryVaultFolder.CreateFolder(currentPath, (InMemoryVaultFolder)furthestFolder, this);
-            _folders.TryAdd(currentPath, furthestFolder);
+            if (!_folders.TryGetValue(currentPath, out IVaultFolder? existingFolder))
+            {
+                existingFolder = InMemoryVaultFolder.CreateFolder(segments[i], (InMemoryVaultFolder)furthestFolder, this);
+                _folders.TryAdd(currentPath, existingFolder);
+            }
+            furthestFolder = existingFolder;
         }
 
         if (!Setup && VaultUpdate is not null)

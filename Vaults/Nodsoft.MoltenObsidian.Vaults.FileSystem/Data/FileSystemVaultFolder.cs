@@ -1,4 +1,4 @@
-﻿using Nodsoft.MoltenObsidian.Vault;
+using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Vaults.FileSystem.Data;
 
@@ -10,14 +10,15 @@ internal sealed class FileSystemVaultFolder : FileSystemVaultEntityBase, IVaultF
 	/// <summary>
 	/// Gets the <see cref="DirectoryInfo"/> instance that represents the physical directory on disk.
 	/// </summary>
-	internal DirectoryInfo PhysicalDirectoryInfo { get; }
+	private readonly DirectoryInfo _rootDirectory;
+	internal DirectoryInfo PhysicalDirectoryInfo => Parent is null ? _rootDirectory : new(System.IO.Path.Join(((FileSystemVaultFolder)Vault.Root)._rootDirectory.FullName, Path));
 	
 	private readonly List<FileSystemVaultFolder> _subfolders;
 	private readonly List<FileSystemVaultFile> _files;
 
 	public FileSystemVaultFolder(DirectoryInfo entity, IVaultFolder? parent, IVault vault) : base(entity, parent, vault)
 	{
-		PhysicalDirectoryInfo = entity;
+		_rootDirectory = entity;
 		_subfolders = entity.GetDirectories().Select(d => new FileSystemVaultFolder(d, this, vault)).ToList();
 		_files = entity.GetFiles().Select(f => FileSystemVaultFile.Create(f, this, vault)).ToList();
 	}

@@ -10,6 +10,36 @@ namespace Nodsoft.MoltenObsidian.Vault;
 [PublicAPI]
 public interface IWritableVault : IVault
 {
+	/// <summary>Moves a folder and its contents to a new location.</summary>
+	/// <param name="sourcePath">The vault-relative path of the folder to move.</param>
+	/// <param name="destinationPath">The new vault-relative path, including the folder name.</param>
+	/// <returns>The moved folder.</returns>
+	/// <remarks>The destination parent must exist. The vault root cannot be moved.</remarks>
+	/// <exception cref="ArgumentException">A path is invalid or the destination is inside the source folder.</exception>
+	/// <exception cref="InvalidOperationException">An entity already exists at the destination.</exception>
+	/// <exception cref="IOException">The source or destination parent is missing, or an I/O error occurs.</exception>
+	ValueTask<IVaultFolder> MoveFolderAsync(string sourcePath, string destinationPath);
+
+	/// <summary>Moves a file to a new location.</summary>
+	/// <param name="sourcePath">The vault-relative path of the file to move.</param>
+	/// <param name="destinationPath">The new vault-relative path, including the file name.</param>
+	/// <returns>The moved file, typed as a note when its new name ends in .md.</returns>
+	/// <remarks>The destination parent must exist. Existing destinations are never overwritten.</remarks>
+	/// <exception cref="ArgumentException">A path is invalid.</exception>
+	/// <exception cref="InvalidOperationException">An entity already exists at the destination.</exception>
+	/// <exception cref="IOException">The source or destination parent is missing, or an I/O error occurs.</exception>
+	ValueTask<IVaultFile> MoveFileAsync(string sourcePath, string destinationPath);
+
+	/// <summary>Moves a note to a new location.</summary>
+	/// <param name="sourcePath">The vault-relative Markdown path of the note to move.</param>
+	/// <param name="destinationPath">The new vault-relative Markdown path, including the note name.</param>
+	/// <returns>The moved note.</returns>
+	/// <remarks>The destination parent must exist. Both paths must end in .md.</remarks>
+	/// <exception cref="ArgumentException">A path is invalid or does not end in .md.</exception>
+	/// <exception cref="InvalidOperationException">An entity already exists at the destination.</exception>
+	/// <exception cref="IOException">The source or destination parent is missing, or an I/O error occurs.</exception>
+	ValueTask<IVaultNote> MoveNoteAsync(string sourcePath, string destinationPath);
+
 	/// <summary>
 	/// Creates a new folder with the specified path.
 	/// </summary>
