@@ -161,3 +161,28 @@ dotnet test --project Nodsoft.MoltenObsidian.Tests --framework net11.0
 Microsoft.Testing.Platform options go directly after `dotnet test`; no `--` separator is needed.
 For coverage, add `--coverage --coverage-output-format cobertura`.
 The shared build workflow uses the same runner and rejects runs that discover no tests before NuGet publication.
+
+### Astro documentation site
+
+The [Pages workflow](.github/workflows/deploy-astro-website.yml) tests the generated site on website pull requests and before uploading a deployment. Playwright checks the visible menu against the source vault, opens every article, follows internal links, and exercises desktop navigation, the mobile menu, fragment links and 404 recovery.
+
+Use Node.js 22.12 or newer, pnpm 10.30.3 and the MoltenObsidian CLI. From the repository root, install the dependencies once.
+
+```shell
+dotnet tool install --global Nodsoft.MoltenObsidian.Tool
+pnpm --dir nodsoft_moltenobsidian_ssg_client install --prod --frozen-lockfile
+cd nodsoft_moltenobsidian_web
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+```
+
+After changing the vault or site, run these commands from `nodsoft_moltenobsidian_web`.
+
+```shell
+pnpm run generate
+pnpm exec astro check
+pnpm run build
+pnpm test
+```
+
+The tests start Astro preview for the built `dist` directory. Set `PLAYWRIGHT_BASE_URL` to an existing deployment to check that site instead. When adding, renaming or retiring a note, update the expected filenames and headings in [site.spec.mjs](nodsoft_moltenobsidian_web/tests/site.spec.mjs) so accidental removals fail the build.

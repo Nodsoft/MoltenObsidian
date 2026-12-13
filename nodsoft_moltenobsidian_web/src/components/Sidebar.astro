@@ -1,31 +1,25 @@
 ---
 import "./Sidebar.astro.scss"
-import NavLink from './NavLink.astro';
 import { Image } from 'astro:assets';
 import logo from '../../public/android-chrome-192x192.png'
 import { SITE_TITLE } from '../consts';
 import VaultNavTree from "./vault/VaultNavTree.astro";
-import { buildVaultTree } from "../vault-utils";
-import manifest from '../../public/vault/moltenobsidian.manifest.json';
-import { VaultManifestClient } from "moltenobsidian-ssg-client/manifest-client";
-import type { VaultManifest } from "moltenobsidian-ssg-client/vault-manifest";
-
-export const manifestClient = VaultManifestClient.fromManifest(manifest as VaultManifest);
+import { vaultTree } from "../vault-utils";
 
 ---
 
 <nav id="sidebar" class="collapsed" aria-label="sidebar">
 	<div class="navbar-brand">
 		<Image src={logo} alt="MoltenObsidian Logo" />
-		<a style="flex-grow: 1;" href="">{SITE_TITLE}</a>
+		<a style="flex-grow: 1;" href="/">{SITE_TITLE}</a>
       
-		<button type="button" class="sidebar-toggler">
+		<button type="button" class="sidebar-toggler" aria-label="Toggle navigation" aria-controls="vault-nav" aria-expanded="false">
 			<span aria-hidden="true" class="sidebar-toggler-icon"></span>
 		</button>
 	</div>
 	
-	<div role="presentation" class="vault-nav" aria-label="Vault navigation">
-		<VaultNavTree tree={buildVaultTree(manifestClient.routingTable)} />
+	<div id="vault-nav" class="vault-nav">
+		<VaultNavTree tree={vaultTree} />
 	</div>
 	
 	<footer role="contentinfo" aria-label="footer">
@@ -51,11 +45,12 @@ export const manifestClient = VaultManifestClient.fromManifest(manifest as Vault
 </nav>
 
 <script>
-	// Sidebar toggler
-	function toggleSidebar() {
-		document.querySelector('#sidebar').classList.toggle('collapsed');
-	}
-	
-	// register button click handler
-	document.querySelector('.sidebar-toggler').addEventListener('click', toggleSidebar);
+	// ClientRouter replaces the sidebar on each navigation.
+	document.addEventListener('click', event => {
+		const button = event.target instanceof Element && event.target.closest('.sidebar-toggler');
+		if (!button) return;
+
+		const collapsed = button.closest('#sidebar')!.classList.toggle('collapsed');
+		button.setAttribute('aria-expanded', String(!collapsed));
+	});
 </script>
