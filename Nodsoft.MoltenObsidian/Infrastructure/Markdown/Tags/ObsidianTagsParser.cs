@@ -8,16 +8,6 @@ namespace Nodsoft.MoltenObsidian.Infrastructure.Markdown.Tags;
 /// </summary>
 public class ObsidianTagsParser : InlineParser
 {
-//     private static readonly Regex _tagRegex = new(
-//         @"\#(?<tag>[a-zA-Z_/-][\w_/-]*)",
-//         RegexOptions.Compiled
-//         | RegexOptions.IgnorePatternWhitespace
-//         | RegexOptions.ExplicitCapture
-// #if NET8_0_OR_GREATER
-//         | RegexOptions.NonBacktracking
-// #endif
-//     );
-    
     /// <summary>
     /// Initializes a new instance of the <see cref="ObsidianTagsParser"/> class.
     /// </summary>

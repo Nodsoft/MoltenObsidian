@@ -19,6 +19,7 @@
   <Folder Name="/Samples/">
     <Project Path="Samples\Nodsoft.MoltenObsidian.Samples.FtpServer\Nodsoft.MoltenObsidian.Samples.FtpServer.csproj" />
     <Project Path="Samples\Nodsoft.MoltenObsidian.Samples.FtpWasm\Nodsoft.MoltenObsidian.Samples.FtpWasm.csproj" />
+    <Project Path="Samples\Nodsoft.MoltenObsidian.Samples.HttpWasm\Nodsoft.MoltenObsidian.Samples.HttpWasm.csproj" />
     <Project Path="Samples\Nodsoft.MoltenObsidian.Samples.Server\Nodsoft.MoltenObsidian.Samples.Server.csproj" />
     <Project Path="Samples\Nodsoft.MoltenObsidian.Samples.Wasm\Nodsoft.MoltenObsidian.Samples.Wasm.csproj" />
 		
