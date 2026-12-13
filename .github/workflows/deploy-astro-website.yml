@@ -24,12 +24,16 @@ jobs:
     
     # Actions pinned to commits to prevent supply-chain attacks.
     steps:
-      # Install the CLI before the checkout introduces the repository's SDK requirement.
-      - name: Setup MoltenObsidian
-        uses: nodsoft/setup-moltenobsidian@275c0a1e4688e1df03c207a70c58ac28f1fef007 # main
-
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Install MoltenObsidian CLI
+        run: dotnet tool install --global Nodsoft.MoltenObsidian.Tool
         
       - name: Generate Vault manifest
         working-directory: "nodsoft_moltenobsidian_web"
