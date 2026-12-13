@@ -24,11 +24,12 @@ jobs:
     
     # Actions pinned to commits to prevent supply-chain attacks.
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
-        
+      # Install the CLI before the checkout introduces the repository's SDK requirement.
       - name: Setup MoltenObsidian
-        uses: nodsoft/setup-moltenobsidian@275c0a1e4688e1df03c207a70c58ac28f1fef007
+        uses: nodsoft/setup-moltenobsidian@275c0a1e4688e1df03c207a70c58ac28f1fef007 # main
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         
       - name: Generate Vault manifest
         working-directory: "nodsoft_moltenobsidian_web"
@@ -54,7 +55,7 @@ jobs:
         run: pnpm recursive install --prod
         
       - name: Install, build, and upload
-        uses: withastro/action@44706356b4eb735f8b9035699eb4796241a040c4 # v6
+        uses: withastro/action@a8b97df764791eb61fbf3338ef713b0e61ae05c5 # v6.1.4
         with:
           path: './nodsoft_moltenobsidian_web' # The root location of your Astro project inside the repository. (optional)
           node-version: 22 # Astro 6 requires Node 22+
@@ -71,4 +72,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
