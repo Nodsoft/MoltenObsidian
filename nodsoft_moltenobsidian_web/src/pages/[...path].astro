@@ -1,10 +1,12 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import { cast, toRelativeVaultPath } from '../vault-utils';
+import { publicDir } from 'astro:config/server';
 import { VaultManifestClient } from 'moltenobsidian-ssg-client/manifest-client';
 import type { VaultManifest, VaultFile, VaultFileMetadata } from 'moltenobsidian-ssg-client/vault-manifest';
 import manifest from '../../public/vault/moltenobsidian.manifest.json';
 import fs from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Seo } from "astro-seo-meta";
 
 
@@ -16,11 +18,13 @@ export async function getStaticPaths() {
     const paths = [];
     
     for (const [path, file] of manifestClient.routingTable) {
-        const ssgPath = new URL(toRelativeVaultPath(manifestClient.getSsgPath(file)), import.meta.url);
-        const content = await fs.readFile(ssgPath, 'utf-8');
         const frontMatter =  file as VaultFileMetadata ?? {};
         
         if (frontMatter.moltenobsidian?.publish === false || frontMatter.obsidian?.publish === false) continue;
+
+        // Resolve against Astro's public directory, even when this module is bundled for prerendering.
+        const ssgPath = join(fileURLToPath(publicDir), 'vault', manifestClient.getSsgPath(file));
+        const content = await fs.readFile(ssgPath, 'utf-8');
         
         paths.push({
             params: {path: path === '' ? undefined : path},

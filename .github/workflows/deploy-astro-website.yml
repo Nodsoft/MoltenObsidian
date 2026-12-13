@@ -35,13 +35,14 @@ jobs:
       - name: Install MoltenObsidian CLI
         run: dotnet tool install --global Nodsoft.MoltenObsidian.Tool
         
-      - name: Generate Vault manifest
-        working-directory: "nodsoft_moltenobsidian_web"
-        run: moltenobsidian manifest generate "vault"
-        
       - name: Create output directory (recursive)
         working-directory: "nodsoft_moltenobsidian_web"
         run: mkdir -p "public/vault"
+
+      # The SSG command excludes the vault's manifest, so write it directly to the public output.
+      - name: Generate Vault manifest
+        working-directory: "nodsoft_moltenobsidian_web"
+        run: moltenobsidian manifest generate "vault" --output "public/vault" --force
         
       - name: Generate SSG assets
         working-directory: "nodsoft_moltenobsidian_web"
