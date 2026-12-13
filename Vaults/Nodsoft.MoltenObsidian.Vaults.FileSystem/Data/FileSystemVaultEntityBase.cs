@@ -1,4 +1,4 @@
-﻿using Nodsoft.MoltenObsidian.Vault;
+using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Vaults.FileSystem.Data;
 
@@ -11,16 +11,15 @@ internal abstract class FileSystemVaultEntityBase : IVaultEntity
 	{
 		Name = entity.Name;
 		Parent = parent;
-		Path = Parent is null ? "" : System.IO.Path.Combine(Parent.Path, Name).Replace('\\', '/');
 		Vault = vault;
 	}
 	
-	public string Name { get; set; }
+	public string Name { get; internal set; }
 	
-	public IVaultFolder? Parent { get; }
+	public IVaultFolder? Parent { get; internal set; }
 	
 	// This is the path relative to the vault root.
-	public string Path { get; }
+	public string Path => Parent is null ? "" : string.IsNullOrEmpty(Parent.Path) ? Name : $"{Parent.Path}/{Name}";
 	
 	public IVault Vault { get; }
 }

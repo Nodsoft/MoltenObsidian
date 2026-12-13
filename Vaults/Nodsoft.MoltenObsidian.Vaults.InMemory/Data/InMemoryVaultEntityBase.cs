@@ -8,16 +8,15 @@ internal abstract class InMemoryVaultEntityBase : IVaultEntity
     {
         Name = name;
         Parent = parent;
-        Path = Parent is null ? "" : System.IO.Path.Combine(Parent.Path, Name).Replace('\\', '/');
         Vault = vault;
     }
     
-    public string Name { get; }
+    public string Name { get; internal set; }
     
-    public InMemoryVaultFolder? Parent { get; }
+    public InMemoryVaultFolder? Parent { get; internal set; }
     
     // This is the path relative to the vault root.
-    public string Path { get; }
+    public string Path => Parent is null ? "" : string.IsNullOrEmpty(Parent.Path) ? Name : $"{Parent.Path}/{Name}";
     
     public InMemoryVault Vault { get; }
     
