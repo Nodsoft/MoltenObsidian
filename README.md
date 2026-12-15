@@ -136,6 +136,33 @@ Alternatively, you can provide delegates, like so :
 ```
 
 
+### On this page navigation
+
+Use `ObsidianPageNavigation` to link to the headings of the current note. Calling `ToHtml(out ...)` builds the article and its outline from the same Markdown parse, so duplicate headings and custom IDs have matching link targets.
+
+```razor
+@using Nodsoft.MoltenObsidian
+@using Nodsoft.MoltenObsidian.Blazor
+
+<ObsidianPageNavigation Tree="_tree" />
+<article>@_body</article>
+
+@code {
+    [Parameter, EditorRequired] public ObsidianText Document { get; set; }
+
+    private PageTree? _tree;
+    private MarkupString _body;
+
+    protected override void OnParametersSet()
+    {
+        _body = new MarkupString(Document.ToHtml(out PageTree tree));
+        _tree = tree;
+    }
+}
+```
+
+The component renders nested lists and marks the link matching the current URL fragment. It hides the navigation when there are no headings to display. Use `Label` to change “On this page”, pass HTML attributes such as `class` to the navigation element, or supply a `HeadingTemplate` for custom inline labels. The template receives a `PageHeading` and runs inside the existing link or text label.
+
 ## CLI Tool
 Our CLI tool aims at cutting down the menial tasks associated with implementing more advanced features of Molten Obsidian, allowing you to better focus on what matters, but also automating any of those integration tasks within you workflow.
 
