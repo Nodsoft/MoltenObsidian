@@ -1,4 +1,5 @@
-﻿using Nodsoft.MoltenObsidian.Converter;
+﻿using Markdig.Syntax;
+using Nodsoft.MoltenObsidian.Converter;
 using Nodsoft.MoltenObsidian.Vault;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
@@ -51,7 +52,7 @@ public readonly record struct ObsidianText
 	/// <summary>
 	/// The Obsidian-flavoured Markdown text.
 	/// </summary>
-	public string Text { get; } = "";
+	public string Text => field ?? string.Empty;
 
 	/// <summary>
 	/// The YAML header (frontmatter) found at the beginning of the text, parsed into a key-value dictionary.
@@ -82,18 +83,38 @@ public readonly record struct ObsidianText
 	public override string ToString() => Text;
 
 	/// <summary>
-	/// Returns the text of the ObsidianText.
+	/// Parses the Markdown body into a heading tree without rendering HTML.
 	/// </summary>
-	/// <returns>The text of the ObsidianText.</returns>
-	public string ToHtml() => _vaultFile is null 
-		? ObsidianHtmlConverter.Default.Convert(Text) 
-		: ObsidianHtmlConverter.Default.Convert(Text, _vaultFile);
+	/// <param name="converter">The converter whose Markdown pipeline to use. Defaults to <see cref="ObsidianHtmlConverter.Default"/>.</param>
+	/// <remarks>Use <see cref="ToHtml(out PageTree, ObsidianHtmlConverter)"/> when both outputs are needed from a single parse.</remarks>
+	public PageTree GetPageTree(ObsidianHtmlConverter? converter = null)
+		=> PageTree.FromDocument((converter ?? ObsidianHtmlConverter.Default).Parse(Text, _vaultFile), source: Text);
+
+	/// <summary>
+	/// Converts the Markdown body to HTML.
+	/// </summary>
+	/// <returns>The rendered HTML.</returns>
+	public string ToHtml() => ToHtml(ObsidianHtmlConverter.Default);
 	
 	/// <inheritdoc cref="ToHtml()"/>
 	/// <param name="converter">The converter to use.</param>
 	public string ToHtml(ObsidianHtmlConverter converter) => _vaultFile is null 
 		? converter.Convert(Text) 
 		: converter.Convert(Text, _vaultFile);
+
+	/// <summary>
+	/// Renders HTML and builds the heading tree from the same parsed document.
+	/// </summary>
+	/// <param name="pageTree">The headings and their corresponding HTML IDs.</param>
+	/// <param name="converter">The converter to use. Defaults to <see cref="ObsidianHtmlConverter.Default"/>.</param>
+	/// <returns>The rendered HTML.</returns>
+	public string ToHtml(out PageTree pageTree, ObsidianHtmlConverter? converter = null)
+	{
+		converter ??= ObsidianHtmlConverter.Default;
+		MarkdownDocument document = converter.Parse(Text, _vaultFile);
+		pageTree = PageTree.FromDocument(document, source: Text);
+		return converter.Convert(document);
+	}
 
 
 	/// <summary>
