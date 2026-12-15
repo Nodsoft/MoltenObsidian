@@ -136,6 +136,33 @@ Alternatively, you can provide delegates, like so :
 ```
 
 
+## Import a GitHub wiki
+
+Reference `Nodsoft.MoltenObsidian.Import.GitHubWiki` and pass an empty `IWritableVault` to the importer.
+This example uses `Nodsoft.MoltenObsidian.Vaults.InMemory`. Use `FileSystemVault.FromDirectory` with an empty directory to save a vault you can open in Obsidian.
+
+```csharp
+using Nodsoft.MoltenObsidian.Import.GitHubWiki;
+using Nodsoft.MoltenObsidian.Vault;
+using Nodsoft.MoltenObsidian.Vaults.InMemory;
+
+IWritableVault vault = new InMemoryVault("Project wiki");
+var paths = await GitHubWikiImporter.ImportAsync("owner", "repository", vault, useObsidianLinks: true);
+```
+
+`ImportAsync` runs Git from `PATH` to shallow-clone the default branch of `https://github.com/owner/repository.wiki.git`.
+The checkout is temporary. For private repositories, configure Git credentials in advance because the clone runs without prompts.
+To import an existing checkout offline, use a fresh destination and call
+`GitHubWikiImporter.ImportDirectoryAsync(new DirectoryInfo("project.wiki"), vault, "owner/repository")`.
+The optional repository name lets the importer recognize absolute GitHub URLs for that wiki.
+
+Both methods return a map from source paths to vault paths.
+
+- `Home.md` becomes `index.md`. Headings and nested bullet lists in `_Sidebar.md`, then `_Footer.md`, determine the folders. The first matching entry wins. A linked parent becomes its folder's `index.md`. An unlinked parent creates a folder for its children.
+- Navigation files supply the hierarchy and are omitted from the notes. Unlisted pages retain their source location. The importer converts `.md` and `.markdown` pages to `.md` and copies other files as attachments. It skips dot-prefixed entries, symbolic links and generated vault manifests.
+- By default, local links and images use relative Markdown paths. Set `useObsidianLinks: true` to turn simple page links into vault wikilinks. Images, table cells, reference definitions and links with titles keep Markdown syntax. External and unresolved links stay unchanged.
+- The importer rejects a nonempty destination or conflicting output paths before writing. There is no rollback if a write fails or the import is cancelled. Retry with an empty vault.
+
 ## CLI Tool
 Our CLI tool aims at cutting down the menial tasks associated with implementing more advanced features of Molten Obsidian, allowing you to better focus on what matters, but also automating any of those integration tasks within you workflow.
 
