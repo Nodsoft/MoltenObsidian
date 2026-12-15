@@ -5,12 +5,11 @@ order: 10
 ---
 
 <div class="flex-row-xxl" style="align-items: center;">
-	<img src="icon.png" alt="MoltenObsidian icon" style="height: 400px" />
-	
-	<div>
-			<h1 class="text-gradient" style="margin: initial">MoltenObsidian</h1>
-			<h2>Obsidian-flavoured Markdown parsing library</h2>
-	</div>
+  <img src="icon.png" alt="MoltenObsidian icon" style="height: 400px" />
+  <div>
+    <h1 class="text-gradient" style="margin: initial">MoltenObsidian</h1>
+    <h2>Obsidian-flavoured Markdown parsing library</h2>
+  </div>
 </div>
 
 Molten Obsidian is a high-performance library designed as an easily integrated and lightweight FOSS alternative to [Obsidian Publish](https://publish.obsidian.md). 

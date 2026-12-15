@@ -1,15 +1,17 @@
 ---
-import type { HTMLAttributes } from 'astro/types';
-import "./NavLink.astro.scss";
+import { VaultManifestClient } from 'moltenobsidian-ssg-client/manifest-client';
+import './NavLink.astro.scss';
 
-type Props = HTMLAttributes<'a'>;
+interface Props {
+  href: string;
+  class: string;
+}
 
-const { href, class: className, ...props } = Astro.props;
-
-const { pathname } = Astro.url;
-const isIndex = (props as Props)['data-index-note'] === true || className === 'vault-folder-title';
-const normalizedPath = decodeURI(pathname).replace(/^\//, '').replace(isIndex ? /\/(index|readme)$/i : '', '');
-const isActive = href === normalizedPath
-
+const { href, class: className } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, '');
+const isActive = href === VaultManifestClient.canonicalPath(path) + '/';
 ---
-<a href={href} class:list={[className, { active: isActive }]} {...props}><slot /></a>
+
+<a href={href} class:list={[className, { active: isActive }]} aria-current={isActive ? 'page' : undefined}>
+  <slot />
+</a>

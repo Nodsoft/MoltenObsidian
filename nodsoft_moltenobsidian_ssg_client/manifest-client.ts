@@ -1,4 +1,4 @@
-import {VaultFile, VaultManifest} from 'vault-manifest'
+import type { VaultFile, VaultManifest } from './vault-manifest'
 import YAML from 'yaml'
 
 /**
@@ -45,32 +45,25 @@ export class VaultManifestClient {
         continue;
       }
       
-      // Exclusion cases
-      if ((file.moltenobsidian?.publish ?? file.publish) == false) {
+      if ((file.moltenobsidian?.publish ?? file.publish) == false || file.obsidian?.publish === false) {
         continue;
       }
-      
-      const mdRegex = /\.md$/;
-      const indexFileRegex = /(\/?index\.md|readme\.md)$/ig;      
-      
-      if (file.path.match(indexFileRegex)) {
-        console.log(file.path, file.path.replace(indexFileRegex, ''));
-        routingTable.set(file.path.replace(indexFileRegex, ''), file);
-        
-        if (!file.path.match(/^\/?index\.md$/i) || file.path.match(/^\/?readme\.md$/i)) {
-          routingTable.set(file.path.replace(mdRegex, ''), file);
-        }
-      }
-      else if (file.path.endsWith('.md')) {
-        
-        routingTable.set(file.path.replace(mdRegex, ''), file);
-        // routingTable.set(file.path.replace(mdRegex, '.html'), file);
-      }
 
-      // routingTable.set(file.path, file);
+      const path = file.path.slice(0, -3);
+      const canonical = VaultManifestClient.canonicalPath(path);
+      routingTable.set(canonical, file);
+
+      // Generated wikilinks can refer to an index note by its explicit name.
+      if (canonical !== path && !/^index$/i.test(path)) {
+        routingTable.set(path, file);
+      }
     }
     
     return routingTable;
+  }
+
+  static canonicalPath(path: string) {
+    return path.replace(/(^|\/)(index|readme)$/i, '');
   }
   
   getSsgPath(file: { path: string }) {

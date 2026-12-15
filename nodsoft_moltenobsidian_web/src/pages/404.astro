@@ -1,10 +1,6 @@
 ---
-import { Image } from 'astro:assets';
-import logo from '../../public/android-chrome-512x512.png'
 import Layout from "../layouts/Layout.astro";
 import { Seo } from "astro-seo-meta";
-
-const path = Astro.url
 ---
 
 <Layout>
@@ -73,10 +69,8 @@ const path = Astro.url
 </style>
 
 <script>
-  export function getUri() {
-    return window.location.href;
-  }
-
-  const currentLoc = document.getElementById('current-loc');
-  currentLoc.textContent = getUri();
+  document.addEventListener('astro:page-load', () => {
+    const currentLoc = document.getElementById('current-loc');
+    if (currentLoc) currentLoc.textContent = window.location.href;
+  });
 </script>

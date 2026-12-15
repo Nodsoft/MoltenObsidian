@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
+    "generate": "node -e \"require('node:fs').mkdirSync('public/vault', { recursive: true })\" && moltenobsidian ssg generate --from-folder vault --output-path public/vault --ignored-files .gitignore --generate-manifest",
     "build": "astro build",
+    "test": "playwright test",
     "preview": "astro preview",
     "astro": "astro"
   },
@@ -15,12 +17,13 @@
     "astro": "^6.1.5",
     "astro-seo-meta": "^6.0.0",
     "bootstrap-icons": "^1.13.1",
-    "moltenobsidian-ssg-client": "link:..\\nodsoft_moltenobsidian_ssg_client",
+    "moltenobsidian-ssg-client": "link:../nodsoft_moltenobsidian_ssg_client",
     "sass": "^1.99.0",
     "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.8",
+    "@playwright/test": "1.65.1",
     "typescript": "^5.9.3"
   }
 }

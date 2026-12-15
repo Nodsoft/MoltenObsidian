@@ -20,7 +20,7 @@ nav {
     width: 20rem;
   }
 
-  @media (max-width: map.get($breakpoints, 'lg')) {
+  @media (width < map.get($breakpoints, 'lg')) {
     position: fixed;
     height: calc(100vh - 2rem);
     width: calc(100vw - 2rem);
@@ -70,23 +70,14 @@ nav {
   .vault-nav {
     display: flex;
     flex-direction: column;
-    overflow-y: auto;
-    flex: 1;
+    // Let the whole sidebar scroll on short screens, including the footer.
+    flex: 1 0 auto;
     
-    a {
-      padding: 0.5rem;
-      //color: var(--black);
+    a, .vault-folder-title {
       border-bottom: 4px solid transparent;
       text-decoration: none;
-
-      border-radius: 8px;
       color: white;
       opacity: 0.8;
-
-      .active {
-        text-decoration: none;
-        //border-bottom-color: var(--accent);
-      }
     }
   }
 }
@@ -95,17 +86,11 @@ nav {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  
-
-  &:not([id=""]) {
+  .nav-category {
     margin-bottom: 0.3rem;
 
     > *:not(.vault-folder-title) {
       margin-left: 1rem;
-      
-      &[data-index-note] {
-        display: none;
-      }
     }
   }
 }

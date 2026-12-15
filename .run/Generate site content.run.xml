@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Generate site content" type="ShConfigurationType">
-    <option name="SCRIPT_TEXT" value="moltenobsidian ssg generate --from-folder &quot;./vault&quot; --output-path &quot;./src/assets/vault&quot; --ignored-files &quot;.gitignore&quot; --debug" />
+    <option name="SCRIPT_TEXT" value="pnpm run generate" />
     <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
     <option name="SCRIPT_PATH" value="" />
     <option name="SCRIPT_OPTIONS" value="" />
