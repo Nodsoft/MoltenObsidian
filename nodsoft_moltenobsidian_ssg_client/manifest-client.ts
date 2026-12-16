@@ -75,7 +75,7 @@ export class VaultManifestClient {
     return path.replace(/\.md$/, '.html');
   }
 
-  public static getFrontMatter(file: string | BinaryData) {
+  public static getFrontMatter(file: string | AllowSharedBufferSource) {
     if (typeof file !== 'string') {
       file = new TextDecoder().decode(file);
     }
