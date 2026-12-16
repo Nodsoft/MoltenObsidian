@@ -2,16 +2,21 @@ name: Deploy Astro website to GitHub Pages
 
 on:
   pull_request:
-    paths:
+    paths: &site-inputs
       - 'nodsoft_moltenobsidian_web/**'
       - 'nodsoft_moltenobsidian_ssg_client/**'
+      - 'Nodsoft.MoltenObsidian/**'
+      - 'Nodsoft.MoltenObsidian.Manifest/**'
+      - 'Nodsoft.MoltenObsidian.Tool/**'
+      - 'Vaults/**'
+      - 'Directory.Build.props'
+      - 'global.json'
+      - 'version.json'
+      - '.github/scripts/check-page-trees.mjs'
       - '.github/workflows/deploy-astro-website.yml'
   push:
     branches: [ main, feature/web ]
-    paths: 
-      - 'nodsoft_moltenobsidian_web/**'
-      - 'nodsoft_moltenobsidian_ssg_client/**'
-      - '.github/workflows/deploy-astro-website.yml'
+    paths: *site-inputs
   # Allows you to run this workflow manually from the Actions tab on GitHub.
   workflow_dispatch:
 
@@ -26,16 +31,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Nerdbank.GitVersioning needs history when building the CLI.
 
       - name: Setup dotnet
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
-      - name: Install MoltenObsidian CLI
-        run: dotnet tool install --global Nodsoft.MoltenObsidian.Tool
-        
-      - name: Build, test, and upload the site
+      - name: Generate the vault with page trees, build, test, and upload the site
         uses: withastro/action@a8b97df764791eb61fbf3338ef713b0e61ae05c5 # v6.1.4
         with:
           path: './nodsoft_moltenobsidian_web'
@@ -44,6 +48,7 @@ jobs:
           build-cmd: |
             pnpm --dir ../nodsoft_moltenobsidian_ssg_client install --prod --frozen-lockfile
             pnpm run generate
+            node ../.github/scripts/check-page-trees.mjs public/vault/moltenobsidian.manifest.json
             pnpm exec astro check
             pnpm run build
             pnpm exec playwright install --with-deps chromium
