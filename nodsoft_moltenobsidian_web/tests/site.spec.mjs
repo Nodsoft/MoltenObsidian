@@ -116,6 +116,7 @@ test('mobile fragment links land below the fixed menu', async ({ page }) => {
   await expect(page).toHaveURL(/#ignored-files-folders$/);
   const heading = page.locator('#ignored-files-folders');
   await expect(heading).toBeInViewport();
+  await expect(page.locator('.page-tree [aria-current="location"]')).toHaveText('Ignored Files / Folders');
   const header = await page.locator('#sidebar').boundingBox();
   expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
 });
@@ -164,6 +165,26 @@ test('every page outline matches the served manifest and rendered headings', asy
   }
 });
 
+test('the current section follows article scrolling without changing the URL', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto('/Tool/Vault%20Manifests/#usage');
+  const main = page.locator('main');
+  const current = page.locator('.page-tree [aria-current="location"]');
+  await expect(current).toHaveText('Usage');
+
+  await page.locator('article #page-trees').evaluate(heading => heading.scrollIntoView());
+  await expect(current).toHaveText('Page trees');
+  await main.evaluate(panel => panel.scrollBy(0, 200));
+  await expect(page.locator('article #page-trees')).not.toBeInViewport();
+  await expect(current).toHaveText('Page trees');
+
+  await main.evaluate(panel => panel.scrollTop = panel.scrollHeight);
+  await expect(current).toHaveText('Developer features');
+  await main.evaluate(panel => panel.scrollTop = 0);
+  await expect(current).toHaveText('Vault Manifest management');
+  await expect(page).toHaveURL(/#usage$/);
+});
+
 test('page outline stays available beside a scrolled desktop article', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/Tool/Static%20Site%20Generation/');
@@ -171,15 +192,25 @@ test('page outline stays available beside a scrolled desktop article', async ({ 
   const outline = page.locator('.page-tree');
   const article = await page.locator('article').boundingBox();
   expect((await outline.boundingBox()).x).toBeGreaterThanOrEqual(article.x + article.width);
+  const current = nav.locator('[aria-current="location"]');
+  // Neither of the last two headings can scroll all the way to the top.
+  await page.locator('main').evaluate(panel => panel.scrollTop = panel.scrollHeight - panel.clientHeight - 60);
+  await expect(current).toHaveText('Supported Protocols');
+  await page.locator('main').evaluate(panel => panel.scrollTop = panel.scrollHeight);
+  await expect(current).toHaveText('Developer features');
+  await nav.getByRole('link', { name: 'Supported Protocols' }).click();
+  await expect(current).toHaveText('Supported Protocols');
   await nav.getByRole('link', { name: 'Developer features', exact: true }).click();
   await expect(page).toHaveURL(/#developer-features$/);
   await expect(page.locator('article #developer-features')).toBeInViewport();
+  await expect(current).toHaveText('Developer features');
   await expect(nav.getByRole('link', { name: 'Usage', exact: true })).toBeInViewport();
   await page.screenshot({ path: 'test-results/page-tree-desktop.png' });
 
   // Both the canonical route and explicit index alias use the note's vault path.
   await page.locator('.vault-nav').getByRole('link', { name: 'Tool', exact: true }).click();
   await expect(nav.getByRole('link', { name: 'Installation', exact: true })).toBeVisible();
+  await expect(current).toHaveText('Molten Obsidian - CLI Tool');
   await expect(nav.getByRole('link', { name: 'Developer features', exact: true })).toHaveCount(0);
   const canonicalLinks = await nav.getByRole('link').allTextContents();
   await page.goto('/Tool/Index/');
