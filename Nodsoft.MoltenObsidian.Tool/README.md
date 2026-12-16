@@ -77,6 +77,17 @@ For reference, these are the default exclusions:
 | **Files** | `.DS_STORE` |  
 
 
+### Page trees
+
+Use `--include-page-trees` to add a Markdown heading outline for each note. By default, the manifest omits the `pageTrees` section.
+
+```sh
+moltenobsidian manifest generate "/path/to/vault" --include-page-trees
+moltenobsidian ssg generate --from-folder "/path/to/vault" -o "/destination/directory" --generate-manifest --include-page-trees
+```
+
+Look up a note by its exact file path, for example `pageTrees["Docs/Guide.md"].roots`. Each heading has a `level`, plain-text `title`, Markdown `displayTitle`, optional HTML `id`, and `children` in document order. Notes without headings have an empty `roots` array. Attachments have no entry.
+
 ## Vault export
 
 ### Premise
