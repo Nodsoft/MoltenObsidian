@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nodsoft.MoltenObsidian;
 
 /// <summary>
@@ -8,12 +10,18 @@ public sealed class PageHeading
 {
 	private List<PageHeading>? _children;
 
-	internal PageHeading(int level, string title, string displayTitle, string? id)
+	[JsonConstructor]
+	internal PageHeading(int level, string title, string displayTitle, string? id = null, IReadOnlyList<PageHeading>? children = null)
 	{
 		Level = level;
 		Title = title;
 		DisplayTitle = displayTitle;
 		Id = id;
+		if (children is { Count: > 0 })
+		{
+			_children = [.. children];
+			Children = _children.AsReadOnly();
+		}
 	}
 
 	/// <summary>
@@ -34,6 +42,7 @@ public sealed class PageHeading
 	/// <summary>
 	/// The HTML element ID without a leading <c>#</c>, or <see langword="null"/> if the pipeline assigned none.
 	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 	public string? Id { get; }
 
 	/// <summary>

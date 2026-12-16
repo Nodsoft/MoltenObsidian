@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using Markdig.Extensions.Abbreviations;
 using Markdig.Extensions.Mathematics;
 using Markdig.Renderers.Html;
@@ -23,6 +24,25 @@ public sealed class PageTree
 		Headings = headings.AsReadOnly();
 	}
 
+	// Only the hierarchy is serialized. Rebuild the flat view using the same heading instances.
+	[JsonConstructor]
+	private PageTree(IReadOnlyList<PageHeading> roots)
+	{
+		Roots = roots.ToList().AsReadOnly();
+		List<PageHeading> headings = [];
+		AppendHeadings(Roots);
+		Headings = headings.AsReadOnly();
+
+		void AppendHeadings(IReadOnlyList<PageHeading> items)
+		{
+			foreach (PageHeading item in items)
+			{
+				headings.Add(item);
+				AppendHeadings(item.Children);
+			}
+		}
+	}
+
 	/// <summary>
 	/// The top-level headings in document order. These can have different levels.
 	/// </summary>
@@ -31,6 +51,7 @@ public sealed class PageTree
 	/// <summary>
 	/// All headings in document order, including descendants.
 	/// </summary>
+	[JsonIgnore]
 	public IReadOnlyList<PageHeading> Headings { get; }
 
 	/// <summary>
