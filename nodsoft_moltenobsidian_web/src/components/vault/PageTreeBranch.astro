@@ -1,0 +1,53 @@
+---
+import type { PageHeading } from 'moltenobsidian-ssg-client/vault-manifest';
+
+interface Props {
+  headings: PageHeading[];
+}
+
+const { headings } = Astro.props;
+---
+
+<ul>
+  {headings.map(heading => (
+    <li>
+      {heading.id
+        ? <a href={`${Astro.url.pathname}#${encodeURIComponent(heading.id)}`}>{heading.title}</a>
+        : <span>{heading.title}</span>}
+      {heading.children.length > 0 && <Astro.self headings={heading.children} />}
+    </li>
+  ))}
+</ul>
+
+<style>
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  li > ul {
+    margin-left: 0.75rem;
+    padding-left: 0.5rem;
+    border-left: 1px solid rgb(224 204 250 / 18%);
+  }
+
+  a, span {
+    display: block;
+    padding: 0.4rem 0.5rem;
+    color: #c6c1cf;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    border-radius: 0.25rem;
+  }
+
+  a:hover, a:focus-visible {
+    color: #e0ccfa;
+    background: rgb(136 58 235 / 16%);
+  }
+
+  a:focus-visible {
+    outline: 2px solid #e0ccfa;
+    outline-offset: 2px;
+  }
+</style>

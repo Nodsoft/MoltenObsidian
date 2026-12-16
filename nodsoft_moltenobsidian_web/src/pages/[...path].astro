@@ -1,5 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import PageTree from '../components/vault/PageTree.astro';
 import { publicDir } from 'astro:config/server';
 import { manifestClient } from '../vault-utils';
 import fs from 'node:fs/promises';
@@ -17,14 +18,14 @@ export async function getStaticPaths() {
         
         paths.push({
             params: {path: path === '' ? undefined : path},
-            props: { content, cssclasses: file.cssclasses }
+            props: { content, cssclasses: file.cssclasses, pageTree: manifestClient.Manifest.pageTrees?.[file.path] }
         });
     }
     
     return paths;
 }
 
-const { content, cssclasses } = Astro.props;
+const { content, cssclasses, pageTree } = Astro.props;
 ---
 
 <Layout>   
@@ -44,7 +45,31 @@ const { content, cssclasses } = Astro.props;
       twitter={{ image: "/android-chrome-512x512.png", card: "summary_large_image" }}
     />
     
-    <article style="margin-top: 4rem; margin-bottom: 4rem;" class:list={cssclasses}>
-        <Fragment set:html={content} />
-    </article>
+    <div class:list={['vault-page', { 'has-page-tree': pageTree?.roots.length }]}>
+        <PageTree tree={pageTree} />
+        <article class:list={cssclasses}>
+            <Fragment set:html={content} />
+        </article>
+    </div>
 </Layout>
+
+<style>
+    article {
+        min-width: 0;
+        margin-block: 4rem;
+    }
+
+    @media (min-width: 1200px) {
+        .has-page-tree {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 15rem;
+            gap: 2rem;
+            align-items: start;
+        }
+
+        article {
+            grid-column: 1;
+            grid-row: 1;
+        }
+    }
+</style>

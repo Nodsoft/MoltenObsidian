@@ -119,3 +119,92 @@ test('mobile fragment links land below the fixed menu', async ({ page }) => {
   const header = await page.locator('#sidebar').boundingBox();
   expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
 });
+
+test('every page outline matches the served manifest and rendered headings', async ({ page, request }) => {
+  const response = await request.get('/vault/moltenobsidian.manifest.json');
+  await expect(response).toBeOK();
+  const { pageTrees } = await response.json();
+  expect(Object.keys(pageTrees ?? {}).sort()).toEqual(Object.keys(notes).sort());
+  const expectedTree = (headings, pathname) => headings.map(heading => ({
+    title: heading.title,
+    href: heading.id ? pathname + '#' + encodeURIComponent(heading.id) : null,
+    children: expectedTree(heading.children, pathname),
+  }));
+
+  for (const file of Object.keys(notes)) {
+    await test.step(file, async () => {
+      await page.goto(route(file));
+      const nav = page.getByRole('navigation', { name: 'On this page', exact: true });
+      const { roots } = pageTrees[file];
+      const headingIds = await page.locator('article :is(h1, h2, h3, h4, h5, h6)[id]')
+        .evaluateAll(headings => headings.map(heading => heading.id));
+      if (roots.length === 0) {
+        expect(headingIds).toEqual([]);
+        await expect(nav).toHaveCount(0);
+        return;
+      }
+
+      await expect(nav).toBeVisible();
+      const tree = await nav.locator(':scope > ul').evaluate(list => {
+        function walk(list) {
+          return Array.from(list.children, item => {
+            const label = item.firstElementChild;
+            const children = item.querySelector(':scope > ul');
+            return { title: label.textContent, href: label.getAttribute('href'), children: children ? walk(children) : [] };
+          });
+        }
+        return walk(list);
+      });
+      expect(tree).toEqual(expectedTree(roots, new URL(page.url()).pathname));
+
+      const linkIds = await nav.getByRole('link').evaluateAll(links =>
+        links.map(link => decodeURIComponent(new URL(link.href).hash.slice(1))));
+      expect(linkIds).toEqual(headingIds);
+    });
+  }
+});
+
+test('page outline stays available beside a scrolled desktop article', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/Tool/Static%20Site%20Generation/');
+  const nav = page.getByRole('navigation', { name: 'On this page', exact: true });
+  const outline = page.locator('.page-tree');
+  const article = await page.locator('article').boundingBox();
+  expect((await outline.boundingBox()).x).toBeGreaterThanOrEqual(article.x + article.width);
+  await nav.getByRole('link', { name: 'Developer features', exact: true }).click();
+  await expect(page).toHaveURL(/#developer-features$/);
+  await expect(page.locator('article #developer-features')).toBeInViewport();
+  await expect(nav.getByRole('link', { name: 'Usage', exact: true })).toBeInViewport();
+  await page.screenshot({ path: 'test-results/page-tree-desktop.png' });
+
+  // Both the canonical route and explicit index alias use the note's vault path.
+  await page.locator('.vault-nav').getByRole('link', { name: 'Tool', exact: true }).click();
+  await expect(nav.getByRole('link', { name: 'Installation', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Developer features', exact: true })).toHaveCount(0);
+  const canonicalLinks = await nav.getByRole('link').allTextContents();
+  await page.goto('/Tool/Index/');
+  expect(await nav.getByRole('link').allTextContents()).toEqual(canonicalLinks);
+});
+
+test('mobile page outline collapses with the keyboard and jumps below the menu', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/Tool/Static%20Site%20Generation/');
+  const nav = page.getByRole('navigation', { name: 'On this page', exact: true });
+  const summary = page.locator('.page-tree summary');
+  await expect(nav).toBeVisible();
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await expect(nav).toBeHidden();
+  await page.keyboard.press('Enter');
+  await expect(nav).toBeVisible();
+  await page.screenshot({ path: 'test-results/page-tree-mobile.png' });
+  await nav.getByRole('link', { name: 'Developer features', exact: true }).click();
+  await expect(page).toHaveURL(/#developer-features$/);
+  const heading = page.locator('article #developer-features');
+  await expect(heading).toBeInViewport();
+  const header = await page.locator('#sidebar').boundingBox();
+  expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+  const outline = await page.locator('.page-tree').boundingBox();
+  expect(outline.x).toBeGreaterThanOrEqual(0);
+  expect(outline.x + outline.width).toBeLessThanOrEqual(390);
+});
