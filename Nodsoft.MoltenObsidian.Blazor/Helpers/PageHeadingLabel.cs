@@ -15,11 +15,9 @@ internal static class PageHeadingLabel
 
     public static RenderFragment Format(PageHeading heading)
     {
-        // Standalone Markdown lacks vault and reference definitions. Only keep formatting
-        // for bracketed labels if the visible text still matches the resolved heading.
-        string markdown = heading.DisplayTitle;
-        if (Markdown.Parse(markdown, Pipeline) is not [ParagraphBlock { Inline: { } content }]
-            || (markdown.Contains('[') && string.Concat(content.Descendants<LeafInline>().Select(GetText)) != heading.Title))
+        // Keep inline formatting only when the standalone parser reproduces the note's resolved text.
+        if (Markdown.Parse(heading.DisplayTitle, Pipeline) is not [ParagraphBlock { Inline: { } content }]
+            || string.Concat(content.Descendants<LeafInline>().Select(GetText)) != heading.Title)
         {
             return builder => builder.AddContent(0, heading.Title);
         }

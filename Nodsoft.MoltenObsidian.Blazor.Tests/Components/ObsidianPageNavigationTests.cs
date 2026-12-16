@@ -117,6 +117,19 @@ public sealed class ObsidianPageNavigationTests : IDisposable
 		await Assert.That(cut.FindAll("img, p")).IsEmpty();
 	}
 
+	/// <summary>Tags and math use the text resolved by the note's Markdown pipeline.</summary>
+	[Test]
+	[Arguments("Topic #guide", "Topic guide")]
+	[Arguments("Formula $x^2$", "Formula x^2")]
+	public async Task Render_UnsupportedInlineSyntax_UsesResolvedTitle(string heading, string expected)
+	{
+		ObsidianText text = new($"# {heading}");
+
+		var cut = Render(text.GetPageTree());
+
+		await Assert.That(cut.Find("nav a").TextContent).IsEqualTo(expected);
+	}
+
 	/// <summary>Reference definitions in the note determine which brackets belong in the label.</summary>
 	[Test]
 	[Arguments("Read [guide]", "Read guide")]
