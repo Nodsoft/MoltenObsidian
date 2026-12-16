@@ -117,6 +117,34 @@ public sealed class ObsidianPageNavigationTests : IDisposable
 		await Assert.That(cut.FindAll("img, p")).IsEmpty();
 	}
 
+	/// <summary>Reference definitions in the note determine which brackets belong in the label.</summary>
+	[Test]
+	[Arguments("Read [guide]", "Read guide")]
+	[Arguments("Read [guide][]", "Read guide")]
+	[Arguments("Read [more][guide]", "Read more")]
+	[Arguments("Read [draft] and [guide]", "Read [draft] and guide")]
+	public async Task Render_ReferenceLink_UsesResolvedTitle(string heading, string expected)
+	{
+		ObsidianText text = new($"# {heading}\n\n[guide]: https://example.com");
+
+		var cut = Render(text.GetPageTree());
+
+		var link = await Assert.That(cut.FindAll("nav a")).HasSingleItem();
+		await Assert.That(link.TextContent).IsEqualTo(expected);
+	}
+
+	/// <summary>Literal brackets do not prevent inline formatting.</summary>
+	[Test]
+	public async Task Render_UndefinedReference_PreservesBracketsAndEmphasis()
+	{
+		ObsidianText text = new("# **Read** [draft]");
+
+		var cut = Render(text.GetPageTree());
+
+		await Assert.That(cut.Find("nav a").TextContent).IsEqualTo("Read [draft]");
+		await Assert.That(cut.Find("nav a strong").TextContent).IsEqualTo("Read");
+	}
+
 	/// <summary>A note's display alias remains the label for its own fragment link.</summary>
 	[Test]
 	public async Task Render_VaultLink_UsesResolvedAlias()
