@@ -35,6 +35,9 @@ public sealed class GenerateManifestSettings : CommandSettings
 	
 	[CommandOption("--ignore-file <IGNORED_FILE>"), Description("Sets a file to be ignored when generating the manifest. Can be called multiple times.")]
 	public string[]? IgnoreFiles { get; set; }
+
+	[CommandOption("--include-page-trees"), Description("Include each note's heading tree in the manifest.")]
+	public bool IncludePageTrees { get; set; }
 	
 	[CommandOption("--debug", IsHidden = true)]
 	public bool DebugMode { get; set; }
@@ -104,7 +107,11 @@ public sealed class GenerateManifestCommand : AsyncCommand<GenerateManifestSetti
 		
 		AnsiConsole.MarkupLine(/*lang=md*/$"Loaded vault with [green]{vault.Files.Count}[/] files.");
 		
-		await GenerateManifestAsync(vault, settings.VaultPath, settings.OutputPath, settings.DebugMode, file =>
+		Task GenerateAsync(Func<FileInfo, bool> promptOverwrite) => GenerateManifestAsync(
+			vault.Name, vault.Files.Values, settings.OutputPath ?? settings.VaultPath,
+			settings.DebugMode, settings.IncludePageTrees, promptOverwrite, ct);
+
+		await GenerateAsync(file =>
 		{
 			if (settings.Force || settings.Watch)
 			{
@@ -135,7 +142,7 @@ public sealed class GenerateManifestCommand : AsyncCommand<GenerateManifestSetti
 			}
 
 			return true;
-		}, ct);
+		});
 		
 		if (settings.Watch)
 		{
@@ -160,7 +167,7 @@ public sealed class GenerateManifestCommand : AsyncCommand<GenerateManifestSetti
 						AnsiConsole.MarkupLine(/*lang=md*/"[blue]Regenerating manifest...[/]");
 					
 						// Regenerate the manifest.
-						await GenerateManifestAsync(vault, settings.VaultPath, settings.OutputPath, settings.DebugMode, _ => true, ct);
+						await GenerateAsync(_ => true);
 					}
 					catch (Exception e)
 					{
@@ -178,37 +185,30 @@ public sealed class GenerateManifestCommand : AsyncCommand<GenerateManifestSetti
 		return 0;
 	}
 
-	internal static async Task<RemoteVaultManifest> GenerateManifestAsync(
-		IVault vault, 
-		DirectoryInfo vaultPath, 
-		DirectoryInfo? outputPath, 
+	internal static async Task GenerateManifestAsync(
+		string vaultName,
+		IEnumerable<IVaultFile> files,
+		DirectoryInfo outputPath,
 		bool debugMode,
+		bool includePageTrees,
 		Func<FileInfo, bool> promptOverwrite,
 		CancellationToken ct
 	) {
-		// Assert the vault as FileSystem-Based
-		if (vault is not FileSystemVault)
-		{
-			throw new InvalidOperationException("The vault must be a FileSystemVault to generate a manifest.");
-		}
-		
-		// Next, generate the manifest.
 		AnsiConsole.Console.MarkupLine( /*lang=md*/"Generating manifest...");
-		RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault);
+		RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vaultName, files, includePageTrees, ct);
 
 		AnsiConsole.MarkupLine(/*lang=md*/$"Generated manifest with [green]{manifest.Files.Count}[/] files.");
 		
 		// Write the manifest to disk, at the specified location (or the vault root if not specified).
-		FileInfo manifestFile = new(Path.Combine((outputPath ?? vaultPath).FullName, RemoteVaultManifest.ManifestFileName));
+		FileInfo manifestFile = new(Path.Combine(outputPath.FullName, RemoteVaultManifest.ManifestFileName));
 
 		if (manifestFile.Exists && !promptOverwrite(manifestFile))
 		{
-			return manifest;
+			return;
 		}
 
 		// Write the manifest to disk.
 		await WriteManifestFileAsync(manifestFile, manifest, debugMode, ct);
-		return manifest;
 	}
 
 	private static async Task WriteManifestFileAsync(FileInfo file, RemoteVaultManifest manifest, bool debugMode, CancellationToken ct)

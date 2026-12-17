@@ -40,8 +40,11 @@ public sealed class GenerateStaticSiteCommandSettings : CommandSettings
     [CommandOption("--ignored-folders <IGNORED_FILES>"), Description("Ignore an entire directory when creating the static site.")]
     public string[]? IgnoredFolders { get; private set; } = [..FileSystemVault.DefaultIgnoredFolders];
 
-    [CommandOption("--generate-manifest"), Description("Generate a manifest file for the local vault if missing")]
+    [CommandOption("--generate-manifest"), Description("Generate a manifest file for the local vault")]
     public bool GenerateManifest { get; private set; }
+
+    [CommandOption("--include-page-trees"), Description("Include each note's heading tree in the manifest. Requires --generate-manifest.")]
+    public bool IncludePageTrees { get; private set; }
     
     [CommandOption("--watch"), Description("Watch the vault for changes and regenerate the static site")]
     public bool Watch { get; private set; }
@@ -66,6 +69,11 @@ public sealed class GenerateStaticSiteCommandSettings : CommandSettings
         if (GenerateManifest && RemoteManifestUrlString is not (null or ""))
         {
 	        return ValidationResult.Error("Cannot generate a manifest for a remote vault");
+        }
+
+        if (IncludePageTrees && !GenerateManifest)
+        {
+            return ValidationResult.Error("--include-page-trees requires --generate-manifest.");
         }
 
         if (Watch && LocalVaultPath is null)
@@ -119,14 +127,20 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 		string[] ignoredFiles = settings.IgnoredFiles ?? [..FileSystemVault.DefaultIgnoredFiles];
 		string[] ignoredFolders = settings.IgnoredFolders ?? [..FileSystemVault.DefaultIgnoredFolders];
 
-		RemoteVaultManifest manifest = null!;
-		
-		if (settings.GenerateManifest)
+		async Task GenerateSiteAsync()
 		{
-			await GenerateManifestCommand.GenerateManifestAsync(vault, settings.LocalVaultPath!, settings.OutputPath, settings.DebugMode,_ => true, ct);
+			// Use the same selection for the outline, file list and exported assets on each rebuild.
+			var files = vault.Files.Where(pair => !StaticSiteGenerator.IsIgnored(pair.Key, ignoredFolders, ignoredFiles)).ToArray();
+			if (settings.GenerateManifest)
+			{
+				await GenerateManifestCommand.GenerateManifestAsync(vault.Name, files.Select(pair => pair.Value), settings.OutputPath!,
+					settings.DebugMode, settings.IncludePageTrees, _ => true, ct);
+			}
+
+			await WriteStaticFilesAsync(files, settings.OutputPath!, ct);
 		}
-		
-		await WriteStaticFilesAsync(vault, settings.OutputPath!, ignoredFiles, ignoredFolders, ct);
+
+		await GenerateSiteAsync();
 
 		if (settings.Watch)
 		{
@@ -150,12 +164,7 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 						AnsiConsole.MarkupLine(/*lang=md*/$"[grey]Vault update detected (Entity name: [/]{args.Entity.Path}[grey], Change type: [/]{args.Type})");
 						AnsiConsole.MarkupLine(/*lang=md*/"[blue]Regenerating SSG assets...[/]");
 
-						if (settings.GenerateManifest)
-						{
-							await GenerateManifestCommand.GenerateManifestAsync(vault, settings.LocalVaultPath!, settings.OutputPath, settings.DebugMode,_ => true, ct);
-						}
-						
-						await WriteStaticFilesAsync(vault, settings.OutputPath!, ignoredFiles, ignoredFolders, ct);
+						await GenerateSiteAsync();
 					}
 					catch (Exception e)
 					{
@@ -172,17 +181,12 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 		return 0;
 	}
 
-    internal static async Task WriteStaticFilesAsync(IVault vault, DirectoryInfo outputDirectory, string[] ignoredFiles, string[] ignoredFolders, CancellationToken ct)
+    private static async Task WriteStaticFilesAsync(IEnumerable<KeyValuePair<string, IVaultFile>> files, DirectoryInfo outputDirectory, CancellationToken ct)
 	{
 		AnsiConsole.MarkupLine(/*lang=md*/"Generating static assets...");
 		
-		foreach (KeyValuePair<string, IVaultFile> pathFilePair in vault.Files)
+		foreach (KeyValuePair<string, IVaultFile> pathFilePair in files)
 		{
-			if (StaticSiteGenerator.IsIgnored(pathFilePair.Key, ignoredFolders, ignoredFiles))
-			{
-				continue;
-			}
-
 			List<InfoDataPair> fileData = await StaticSiteGenerator.CreateOutputFilesAsync(outputDirectory.ToString(), pathFilePair, ct);
 			await Task.WhenAll(fileData.Select(idp => WriteDataAsync(idp, ct)));
 		}

@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Manifest;
@@ -9,29 +10,47 @@ namespace Nodsoft.MoltenObsidian.Manifest;
 public static class VaultManifestGenerator
 {
 	/// <summary>
-	/// Generates a manifest for the specified vault.
+	/// Generates a manifest without page trees.
 	/// </summary>
-	/// <param name="vault">The path to the vault.</param>
+	/// <param name="vault">The vault to describe.</param>
 	/// <param name="ct">A cancellation token.</param>
 	/// <returns>A <see cref="RemoteVaultManifest"/> instance.</returns>
-	public static async Task<RemoteVaultManifest> GenerateManifestAsync(IVault vault, CancellationToken ct = default)
+	[OverloadResolutionPriority(1)]
+	public static Task<RemoteVaultManifest> GenerateManifestAsync(IVault vault, CancellationToken ct = default)
+		=> GenerateManifestAsync(vault, includePageTrees: false, ct);
+
+	/// <summary>
+	/// Generates a manifest for the specified vault, optionally including Markdown heading trees.
+	/// </summary>
+	/// <param name="vault">The vault to describe.</param>
+	/// <param name="includePageTrees">Include a <see cref="PageTree"/> for each note, even if it has no headings.</param>
+	/// <param name="ct">A cancellation token.</param>
+	public static Task<RemoteVaultManifest> GenerateManifestAsync(IVault vault, bool includePageTrees, CancellationToken ct = default)
+		=> GenerateManifestAsync(vault.Name, vault.Files.Values, includePageTrees, ct);
+
+	/// <summary>
+	/// Generates a manifest for a selection of vault files, such as a static site export.
+	/// </summary>
+	public static async Task<RemoteVaultManifest> GenerateManifestAsync(
+		string vaultName, IEnumerable<IVaultFile> vaultFiles, bool includePageTrees, CancellationToken ct = default)
 	{
 		List<ManifestFile> files = [];
+		Dictionary<string, PageTree>? pageTrees = includePageTrees ? new(StringComparer.Ordinal) : null;
 
-		// Grab all the files in the vault
-		foreach ((_, IVaultFile file) in vault.Files)
+		foreach (IVaultFile file in vaultFiles)
 		{
 			if (file.Name is not RemoteVaultManifest.ManifestFileName)
 			{
-				files.Add(await ExtractManifestInfoAsync(file, ct));
+				files.Add(await ExtractManifestInfoAsync(file, pageTrees, ct));
 			}
 		}
 
 		// Build and return the manifest
 		return new()
 		{
-			Name = vault.Name,
-			Files = [..files]
+			Name = vaultName,
+			Files = [..files],
+			PageTrees = pageTrees
 		};
 	}
 
@@ -39,21 +58,32 @@ public static class VaultManifestGenerator
 	/// Extracts manifest information from a vault file.
 	/// </summary>
 	/// <param name="file">The file to extract information from.</param>
+	/// <param name="pageTrees">The optional collection of note outlines.</param>
 	/// <param name="ct">A cancellation token.</param>
 	/// <returns>A <see cref="ManifestFile"/> instance.</returns>
-	private static async Task<ManifestFile> ExtractManifestInfoAsync(IVaultFile file, CancellationToken ct)
+	private static async Task<ManifestFile> ExtractManifestInfoAsync(IVaultFile file, Dictionary<string, PageTree>? pageTrees, CancellationToken ct)
 	{
-		// Read the file. We'll need it later.
 		await using Stream stream = await file.OpenReadAsync();
+		string hash = await HashDataAsync(stream, ct);
+		Dictionary<string, object> metadata;
+		if (file is IVaultNote note)
+		{
+			ObsidianText document = await note.ReadDocumentAsync(ct);
+			metadata = document.Frontmatter;
+			pageTrees?.Add(file.Path, document.GetPageTree());
+		}
+		else
+		{
+			metadata = [];
+		}
 
-		// Build a new file object
 		return new()
 		{
 			Path = file.Path,
-			Hash = await HashDataAsync(stream, ct),
+			Hash = hash,
 			Size = stream.Length,
 			ContentType = Manifest.MimeTypes.GetMimeType(file.Name), // A fuller namespace is required here because of a conflict with the other apparitions of MimeTypes.
-			Metadata = file is IVaultNote note ? (await note.ReadDocumentAsync(ct: ct)).Frontmatter : []
+			Metadata = metadata
 		};
 	}
 

@@ -1,0 +1,47 @@
+nav {
+    font-size: .9rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.page-nav-title {
+    font-weight: 600;
+    margin-block-end: .5rem;
+}
+
+ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+ul ul {
+    border-inline-start: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+    margin-inline-start: .5rem;
+    padding-inline-start: .75rem;
+}
+
+li > a, li > span {
+    display: block;
+    padding-block: .25rem;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+    text-underline-offset: .2em;
+}
+
+a:hover, a:focus-visible {
+    text-decoration: underline;
+}
+
+a:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+a[aria-current="location"] {
+    color: var(--moltenobsidian-page-nav-accent, LinkText);
+    font-weight: 600;
+}

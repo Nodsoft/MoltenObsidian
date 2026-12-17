@@ -57,7 +57,7 @@ public class ObsidianTagsParser : InlineParser
         // Create a new tag inline, and add it to the processor.
         processor.Inline = new Tag(match)
         {
-            Span = { Start = slice.Start, End = endPos }
+            Span = { Start = processor.GetSourcePosition(slice.Start), End = processor.GetSourcePosition(endPos - 1) }
         };
 
         slice.Start = endPos;

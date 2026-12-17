@@ -1,4 +1,6 @@
-﻿namespace Nodsoft.MoltenObsidian.Manifest;
+﻿using System.Text.Json.Serialization;
+
+namespace Nodsoft.MoltenObsidian.Manifest;
 
 /// <summary>
 /// Represents a vault manifest, used to list the contents of a Molten Obsidian vault stored remotely.
@@ -19,4 +21,11 @@ public class RemoteVaultManifest
 	/// The relative paths of the files contained in the vault.
 	/// </summary>
 	public IReadOnlyList<ManifestFile> Files { get; init; } = [];
+
+	/// <summary>
+	/// Heading trees keyed by each note's <see cref="ManifestFile.Path"/>, or <see langword="null"/>
+	/// when the manifest was generated without page trees.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public IReadOnlyDictionary<string, PageTree>? PageTrees { get; init; }
 }
