@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "generate": "node -e \"require('node:fs').mkdirSync('public/vault', { recursive: true })\" && moltenobsidian ssg generate --from-folder vault --output-path public/vault --ignored-files .gitignore --generate-manifest",
+    "generate": "node -e \"require('node:fs').mkdirSync('public/vault', { recursive: true })\" && dotnet run --project ../Nodsoft.MoltenObsidian.Tool --framework net11.0 -- ssg generate --from-folder vault --output-path public/vault --ignored-files .gitignore --generate-manifest --include-page-trees",
     "build": "astro build",
     "test": "playwright test",
     "preview": "astro preview",

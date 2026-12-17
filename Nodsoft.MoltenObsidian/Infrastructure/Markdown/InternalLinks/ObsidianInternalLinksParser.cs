@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using Markdig.Helpers;
 using Markdig.Parsers;
 using Markdig.Syntax.Inlines;
@@ -50,15 +50,16 @@ public sealed partial class ObsidianInternalLinksParser : InlineParser
 	public override bool Match(InlineProcessor processor, scoped ref StringSlice slice)
 	{
 		// Seek to the first two opening brackets
-		if (slice.CurrentChar is not '[' || slice.PeekChar() is not '[')
+		if (slice.CurrentChar is not '[' || slice.PeekChar() is not '['
+		    || processor.Context?.Properties.GetValueOrDefault("currentFile") is not IVaultNote currentFile)
 		{
 			return false;
 		}
 
-		// StringSlice.End is inclusive, including a closing bracket at the end of a paragraph.
-		Match match = InternalLinkRegex().Match(slice.ToString());
+		// Match the entire slice, including its last character, without copying the rest of the block.
+		Match match = InternalLinkRegex().Match(slice.Text, slice.Start, slice.Length);
 
-		if (!match.Success || match.Index != 0)
+		if (!match.Success || match.Index != slice.Start)
 		{
 			return false;
 		}
@@ -80,8 +81,7 @@ public sealed partial class ObsidianInternalLinksParser : InlineParser
 			Column = column,
 		};
 
-		if ((processor.Context?.Properties.GetValueOrDefault("currentFile") as IVaultNote) is not { } currentFile
-		    || internalLink.ResolveVaultLink(currentFile) is not { } resolved)
+		if (internalLink.ResolveVaultLink(currentFile) is not { } resolved)
 		{
 			return false;
 		}

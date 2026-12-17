@@ -41,7 +41,7 @@ public static class StaticSiteGenerator
 
     [Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsIgnored(string path, IEnumerable<string> ignoredFolders, IEnumerable<string> ignoredFiles)
-        => ignoredFiles.Contains(path) || ignoredFolders.Contains(path);
+        => ignoredFiles.Contains(path) || ignoredFolders.Any(folder => path.StartsWith(folder + "/", StringComparison.Ordinal));
 
     /// <summary>
     /// Creates the output file, if a <see cref="IVaultNote"></see> is encountered convert to html.
@@ -58,16 +58,13 @@ public static class StaticSiteGenerator
         // outputDir + new file name, without extension for easy processing
         string path = Path.Combine(outputDir, inputFile.Key[..^extension.Length]);
 
-        if (inputFile.Value is IVaultNote note && await note.ReadDocumentAsync() is var text)
+        if (inputFile.Value is IVaultNote note)
         {
-            // It's a note. Convert to html and save frontmatter if any.
+            ObsidianText text = await note.ReadDocumentAsync(ct);
+            InfoDataPair html = new(new($"{path}.html"), Encoding.UTF8.GetBytes(text.ToHtml()));
             return text.Frontmatter is { Count: not 0 }
-                ? [
-                    new(new($"{path}.yaml"), Encoding.ASCII.GetBytes(YamlSerializer.Serialize(text.Frontmatter))),
-                    // html
-                    new(new($"{path}.html"), Encoding.ASCII.GetBytes(text.ToHtml()))
-                ]
-                : [new(new($"{path}.html"), Encoding.ASCII.GetBytes(text.ToHtml()))];
+                ? [new(new($"{path}.yaml"), Encoding.UTF8.GetBytes(YamlSerializer.Serialize(text.Frontmatter))), html]
+                : [html];
         }
         
         // Otherwise it's a file. Save it.

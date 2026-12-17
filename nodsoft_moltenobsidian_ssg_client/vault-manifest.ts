@@ -14,6 +14,25 @@ export interface VaultManifest {
    * @type {VaultFile[]}
    */
   files: VaultFile[];
+
+  /** Optional Markdown outlines, keyed by the note's vault-relative path. */
+  pageTrees?: Record<string, PageTree>;
+}
+
+export interface PageTree {
+  /** Top-level headings in document order, empty for notes without headings. */
+  roots: PageHeading[];
+}
+
+export interface PageHeading {
+  level: number;
+  /** Plain text. */
+  title: string;
+  /** Inline Markdown. */
+  displayTitle: string;
+  /** HTML element ID without the leading #. */
+  id?: string;
+  children: PageHeading[];
 }
 
 /**

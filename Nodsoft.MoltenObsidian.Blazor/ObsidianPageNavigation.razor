@@ -1,0 +1,123 @@
+@using Microsoft.AspNetCore.Components.Routing
+@using Nodsoft.MoltenObsidian.Blazor.Helpers
+@inject NavigationManager Navigation
+@implements IDisposable
+
+@if (Tree is not null && HasLabels(Tree.Roots))
+{
+    <nav aria-label="@Label" @attributes="AdditionalAttributes">
+        <div class="page-nav-title">@Label</div>
+        <ul>
+            @HeadingItems(Tree.Roots)
+        </ul>
+    </nav>
+}
+
+@code {
+    /// <summary>The outline of the currently displayed note.</summary>
+    [Parameter, EditorRequired] public PageTree? Tree { get; set; }
+
+    /// <summary>The visible title and accessible name of the navigation landmark.</summary>
+    [Parameter] public string Label { get; set; } = "On this page";
+
+    /// <summary>Optional inline content for each heading, inside its link or label.</summary>
+    [Parameter] public RenderFragment<PageHeading>? HeadingTemplate { get; set; }
+
+    /// <summary>Additional HTML attributes applied to the navigation landmark.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string _pageUri = string.Empty;
+    private string _fragment = string.Empty;
+    private PageTree? _previousTree;
+    private Dictionary<PageHeading, RenderFragment>? _formattedTitles;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        SetLocation(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (Tree != _previousTree)
+        {
+            _previousTree = Tree;
+            _formattedTitles = null;
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+        => _ = InvokeAsync(() =>
+        {
+            SetLocation(args.Location);
+            StateHasChanged();
+        });
+
+    private void SetLocation(string location)
+    {
+        // A fragment alone resolves against the vault's <base>, which can differ from the note URL.
+        int hash = location.IndexOf('#');
+        _pageUri = hash < 0 ? location : location[..hash];
+        _fragment = hash < 0 ? string.Empty : Uri.UnescapeDataString(location[(hash + 1)..]);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+
+    private bool HasLabels(IReadOnlyList<PageHeading> headings)
+        => headings.Count > 0 && (HeadingTemplate is not null
+            || headings.Any(h => !string.IsNullOrWhiteSpace(h.Title) || HasLabels(h.Children)));
+
+    private RenderFragment HeadingItems(IReadOnlyList<PageHeading> headings) => __builder =>
+    {
+        foreach (PageHeading heading in headings)
+        {
+            if (HeadingTemplate is null && string.IsNullOrWhiteSpace(heading.Title))
+            {
+                @HeadingItems(heading.Children)
+                continue;
+            }
+
+            <li @key="heading" data-level="@heading.Level">
+                @if (heading.Id is { Length: > 0 } id)
+                {
+                    <a href="@($"{_pageUri}#{Uri.EscapeDataString(id)}")"
+                       aria-current="@(id == _fragment ? "location" : null)">@HeadingLabel(heading)</a>
+                }
+                else
+                {
+                    <span>@HeadingLabel(heading)</span>
+                }
+                @if (HasLabels(heading.Children))
+                {
+                    <ul>
+                        @HeadingItems(heading.Children)
+                    </ul>
+                }
+            </li>
+        }
+    };
+
+    private RenderFragment HeadingLabel(PageHeading heading)
+    {
+        if (HeadingTemplate is not null)
+        {
+            return HeadingTemplate(heading);
+        }
+
+        if (heading.DisplayTitle == heading.Title)
+        {
+            return builder => builder.AddContent(0, heading.Title);
+        }
+
+        _formattedTitles ??= [];
+        if (!_formattedTitles.TryGetValue(heading, out RenderFragment? label))
+        {
+            _formattedTitles[heading] = label = PageHeadingLabel.Format(heading);
+        }
+        return label;
+    }
+}

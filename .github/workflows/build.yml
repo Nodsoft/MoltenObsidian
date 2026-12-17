@@ -44,3 +44,11 @@ jobs:
 
       - name: Test
         run: dotnet test --no-build --report-trx --minimum-expected-tests 1
+
+      - name: Verify page trees in a standalone CLI manifest
+        shell: bash
+        run: |
+          dotnet run --no-build --project Nodsoft.MoltenObsidian.Tool --framework net11.0 -- \
+            manifest generate Nodsoft.MoltenObsidian.Tests/Assets/TestVault \
+            --output "$RUNNER_TEMP" --include-page-trees
+          node .github/scripts/check-page-trees.mjs "$RUNNER_TEMP/moltenobsidian.manifest.json"

@@ -136,6 +136,33 @@ Alternatively, you can provide delegates, like so :
 ```
 
 
+### On this page navigation
+
+Use `ObsidianPageNavigation` to link to the headings of the current note. Calling `ToHtml(out ...)` builds the article and its outline from the same Markdown parse, so duplicate headings and custom IDs have matching link targets.
+
+```razor
+@using Nodsoft.MoltenObsidian
+@using Nodsoft.MoltenObsidian.Blazor
+
+<ObsidianPageNavigation Tree="_tree" />
+<article>@_body</article>
+
+@code {
+    [Parameter, EditorRequired] public ObsidianText Document { get; set; }
+
+    private PageTree? _tree;
+    private MarkupString _body;
+
+    protected override void OnParametersSet()
+    {
+        _body = new MarkupString(Document.ToHtml(out PageTree tree));
+        _tree = tree;
+    }
+}
+```
+
+The component renders nested lists and marks the link matching the current URL fragment. It hides the navigation when there are no headings to display. Use `Label` to change “On this page”, pass HTML attributes such as `class` to the navigation element, or supply a `HeadingTemplate` for custom inline labels. The template receives a `PageHeading` and runs inside the existing link or text label.
+
 ## Import a GitHub wiki
 
 With Git on your `PATH` and the [CLI tool](Nodsoft.MoltenObsidian.Tool/README.md#import-a-github-wiki) installed, import a wiki into a new or empty folder and open it in Obsidian.
@@ -170,7 +197,6 @@ Both methods return a map from source paths to vault paths.
 - Navigation files supply the hierarchy and are omitted from the notes. Unlisted pages retain their source location. The importer converts `.md` and `.markdown` pages to `.md` and copies other files as attachments. It skips dot-prefixed entries, symbolic links and generated vault manifests.
 - By default, local links and images use relative Markdown paths. Set `useObsidianLinks: true` to turn simple page links into vault wikilinks. Images, table cells, reference definitions and links with titles keep Markdown syntax. External and unresolved links stay unchanged.
 - The importer rejects a nonempty destination or conflicting output paths before writing. There is no rollback if a write fails or the import is cancelled. Retry with an empty vault.
-
 ## CLI Tool
 Our CLI tool aims at cutting down the menial tasks associated with implementing more advanced features of Molten Obsidian, allowing you to better focus on what matters, but also automating any of those integration tasks within you workflow.
 
