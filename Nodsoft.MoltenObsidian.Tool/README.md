@@ -42,6 +42,30 @@ moltenobsidian <command> [subcommand] [-a|--arguments [value]]
 
 # Features
 
+## Import a GitHub wiki
+
+Import the wiki's pages and attachments into a local vault. Install Git on your `PATH` and configure Git credentials in advance for private repositories. The clone runs without prompts.
+
+```text
+moltenobsidian import ghwiki <link> [location] [--obsidian-links]
+```
+
+Replace `owner` and `project` with the GitHub account and repository name. This command creates `ProjectVault` if needed. Open that folder in Obsidian after the import.
+
+```sh
+moltenobsidian import ghwiki https://github.com/owner/project/wiki ./ProjectVault
+```
+
+You can also use a wiki page URL, the repository URL (`https://github.com/owner/project` with or without `.git`), or the wiki clone URL (`https://github.com/owner/project.wiki.git`). All forms import the entire wiki.
+
+Omit `location` to import into the current directory (`./`). An existing destination must be completely empty, including hidden files and folders. If a failure or cancellation leaves a partial import, retry in a fresh directory.
+
+`Home.md` becomes `index.md`. The importer uses the sidebar and footer to organize pages into folders and rewrites local links as relative Markdown paths. To use Obsidian wikilinks for simple page links, run this from an empty directory.
+
+```sh
+moltenobsidian import ghwiki https://github.com/owner/project/wiki --obsidian-links
+```
+
 
 ## Vault Manifest management
 

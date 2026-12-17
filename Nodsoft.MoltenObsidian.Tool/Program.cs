@@ -1,6 +1,8 @@
 ﻿// See https://aka.ms/new-console-template for more information
 
+using System.Diagnostics;
 using System.Reflection;
+using Nodsoft.MoltenObsidian.Tool.Commands.Import;
 using Nodsoft.MoltenObsidian.Tool.Commands.Manifest;
 using Nodsoft.MoltenObsidian.Tool.Commands.SSG;
 using Spectre.Console.Cli;
@@ -16,10 +18,21 @@ app.Configure(static config =>
 			?.InformationalVersion ?? "unknown");
 
 #if DEBUG
-	config.PropagateExceptions();
+	if (Debugger.IsAttached)
+	{
+		config.PropagateExceptions();
+	}
 	config.ValidateExamples();
 #endif
 	
+	config.AddBranch("import", static importConfig =>
+	{
+		importConfig.SetDescription("Import content into a local vault");
+		importConfig.AddCommand<ImportGitHubWikiCommand>("ghwiki")
+			.WithDescription("Import a GitHub wiki and its attachments into a new or empty local directory.")
+			.WithExample("import", "ghwiki", "https://github.com/owner/project/wiki", "./Vault");
+	});
+
 	config.AddBranch("manifest", static manifestConfig =>
 	{
 		manifestConfig.SetDescription("Manage manifests");
