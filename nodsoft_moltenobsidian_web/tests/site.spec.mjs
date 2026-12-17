@@ -126,21 +126,26 @@ test('every page outline matches the served manifest and rendered headings', asy
   await expect(response).toBeOK();
   const { pageTrees } = await response.json();
   expect(Object.keys(pageTrees ?? {}).sort()).toEqual(Object.keys(notes).sort());
-  const expectedTree = (headings, pathname) => headings.map(heading => ({
-    title: heading.title,
-    href: heading.id ? pathname + '#' + encodeURIComponent(heading.id) : null,
-    children: expectedTree(heading.children, pathname),
-  }));
+  const expectedTree = (headings, pathname) => headings.flatMap(heading => {
+    const children = expectedTree(heading.children, pathname);
+    if (!heading.title.trim()) return children;
+    return {
+      title: heading.title,
+      href: heading.id ? pathname + '#' + encodeURIComponent(heading.id) : null,
+      children,
+    };
+  });
 
   for (const file of Object.keys(notes)) {
     await test.step(file, async () => {
       await page.goto(route(file));
       const nav = page.getByRole('navigation', { name: 'On this page', exact: true });
-      const { roots } = pageTrees[file];
+      const expected = expectedTree(pageTrees[file].roots, new URL(page.url()).pathname);
       const headingIds = await page.locator('article :is(h1, h2, h3, h4, h5, h6)[id]')
-        .evaluateAll(headings => headings.map(heading => heading.id));
-      if (roots.length === 0) {
+        .evaluateAll(headings => headings.filter(heading => heading.textContent.trim()).map(heading => heading.id));
+      if (expected.length === 0) {
         expect(headingIds).toEqual([]);
+        await expect(page.locator('.page-tree, .has-page-tree')).toHaveCount(0);
         await expect(nav).toHaveCount(0);
         return;
       }
@@ -156,7 +161,7 @@ test('every page outline matches the served manifest and rendered headings', asy
         }
         return walk(list);
       });
-      expect(tree).toEqual(expectedTree(roots, new URL(page.url()).pathname));
+      expect(tree).toEqual(expected);
 
       const linkIds = await nav.getByRole('link').evaluateAll(links =>
         links.map(link => decodeURIComponent(new URL(link.href).hash.slice(1))));

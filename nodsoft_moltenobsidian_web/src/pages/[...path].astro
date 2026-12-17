@@ -2,6 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import PageTree from '../components/vault/PageTree.astro';
 import { publicDir } from 'astro:config/server';
+import { getPageOutline } from '../page-tree';
 import { manifestClient } from '../vault-utils';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,7 +19,11 @@ export async function getStaticPaths() {
         
         paths.push({
             params: {path: path === '' ? undefined : path},
-            props: { content, cssclasses: file.cssclasses, pageTree: manifestClient.Manifest.pageTrees?.[file.path] }
+            props: {
+                content,
+                cssclasses: file.cssclasses,
+                pageTree: getPageOutline(manifestClient.Manifest.pageTrees?.[file.path])
+            }
         });
     }
     
