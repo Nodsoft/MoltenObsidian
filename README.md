@@ -163,6 +163,40 @@ Use `ObsidianPageNavigation` to link to the headings of the current note. Callin
 
 The component renders nested lists and marks the link matching the current URL fragment. It hides the navigation when there are no headings to display. Use `Label` to change “On this page”, pass HTML attributes such as `class` to the navigation element, or supply a `HeadingTemplate` for custom inline labels. The template receives a `PageHeading` and runs inside the existing link or text label.
 
+## Import a GitHub wiki
+
+With Git on your `PATH` and the [CLI tool](Nodsoft.MoltenObsidian.Tool/README.md#import-a-github-wiki) installed, import a wiki into a new or empty folder and open it in Obsidian.
+
+```sh
+moltenobsidian import ghwiki https://github.com/owner/project/wiki ./ProjectVault
+```
+
+Omit `./ProjectVault` to use the current directory, which must be empty. Add `--obsidian-links` to convert simple page links to Obsidian wikilinks.
+
+To import from .NET, reference `Nodsoft.MoltenObsidian.Import.GitHubWiki` and pass an empty `IWritableVault` to the importer.
+This example uses `Nodsoft.MoltenObsidian.Vaults.InMemory`. Use `FileSystemVault.FromDirectory` with an empty directory to save a vault you can open in Obsidian.
+
+```csharp
+using Nodsoft.MoltenObsidian.Import.GitHubWiki;
+using Nodsoft.MoltenObsidian.Vault;
+using Nodsoft.MoltenObsidian.Vaults.InMemory;
+
+IWritableVault vault = new InMemoryVault("Project wiki");
+var paths = await GitHubWikiImporter.ImportAsync("owner", "repository", vault, useObsidianLinks: true);
+```
+
+`ImportAsync` runs Git from `PATH` to shallow-clone the default branch of `https://github.com/owner/repository.wiki.git`.
+The checkout is temporary. For private repositories, configure Git credentials in advance because the clone runs without prompts.
+To import an existing checkout offline, use a fresh destination and call
+`GitHubWikiImporter.ImportDirectoryAsync(new DirectoryInfo("project.wiki"), vault, "owner/repository")`.
+The optional repository name lets the importer recognize absolute GitHub URLs for that wiki.
+
+Both methods return a map from source paths to vault paths.
+
+- `Home.md` becomes `index.md`. Headings and nested bullet lists in `_Sidebar.md`, then `_Footer.md`, determine the folders. The first matching entry wins. A linked parent becomes its folder's `index.md`. An unlinked parent creates a folder for its children.
+- Navigation files supply the hierarchy and are omitted from the notes. Unlisted pages retain their source location. The importer converts `.md` and `.markdown` pages to `.md` and copies other files as attachments. It skips dot-prefixed entries, symbolic links and generated vault manifests.
+- By default, local links and images use relative Markdown paths. Set `useObsidianLinks: true` to turn simple page links into vault wikilinks. Images, table cells, reference definitions and links with titles keep Markdown syntax. External and unresolved links stay unchanged.
+- The importer rejects a nonempty destination or conflicting output paths before writing. There is no rollback if a write fails or the import is cancelled. Retry with an empty vault.
 ## CLI Tool
 Our CLI tool aims at cutting down the menial tasks associated with implementing more advanced features of Molten Obsidian, allowing you to better focus on what matters, but also automating any of those integration tasks within you workflow.
 
@@ -172,6 +206,7 @@ Our CLI tool aims at cutting down the menial tasks associated with implementing 
 
 The core and Blazor test projects use [TUnit](https://tunit.dev/) and Microsoft.Testing.Platform.
 Install the SDK selected by `global.json` and the .NET 10 SDK (or ASP.NET Core Runtime 10.0) to test both supported frameworks.
+The CLI import test uses Git on `PATH` to clone a temporary local wiki without contacting GitHub.
 From the repository root, run:
 
 ```shell

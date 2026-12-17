@@ -24,6 +24,8 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.8",
     "@playwright/test": "1.65.1",
-    "typescript": "^5.9.3"
+    "mdast-util-from-markdown": "^2.0.3",
+    "typescript": "^5.9.3",
+    "unist-util-visit": "^5.1.0"
   }
 }

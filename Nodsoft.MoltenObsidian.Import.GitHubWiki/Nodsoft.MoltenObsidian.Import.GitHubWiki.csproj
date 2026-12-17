@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<PackageTags>$(CommonPackageTags), github, wiki, import</PackageTags>
+		<Description>Import a GitHub wiki and its attachments into a writable Molten Obsidian vault.</Description>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Nodsoft.MoltenObsidian\Nodsoft.MoltenObsidian.csproj" />
+	</ItemGroup>
+</Project>

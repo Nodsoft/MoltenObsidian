@@ -30,6 +30,8 @@ dotnet package add "Nodsoft.MoltenObsidian.Vaults.InMemory" # For in-memory vaul
 ```
 Not all packages are necessary depending on your needs.
 
+You can also [[Library/GitHub Wiki Import|import a GitHub wiki]] into an empty filesystem or in-memory vault.
+
 ## Converting raw Markdown
 
 **Converting an Obsidian-flavoured Markdown note to HTML** is as simple as this : 
