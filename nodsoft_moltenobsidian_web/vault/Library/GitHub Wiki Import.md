@@ -2,6 +2,8 @@
 
 Use `GitHubWikiImporter` to turn a GitHub wiki into an Obsidian vault. It copies pages and attachments, builds folders from the wiki navigation, and updates links to follow the new paths.
 
+To import directly into a local folder from the command line, use `moltenobsidian import ghwiki` with the [[Tool/Index|CLI tool]].
+
 ## Set up the destination
 
 The importer needs an **empty** `IWritableVault`. This example uses the [[Library/Vaults Providers/Filesystem|filesystem provider]] so you can open the result in Obsidian. Add both packages to your .NET project.

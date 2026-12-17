@@ -138,7 +138,15 @@ Alternatively, you can provide delegates, like so :
 
 ## Import a GitHub wiki
 
-Reference `Nodsoft.MoltenObsidian.Import.GitHubWiki` and pass an empty `IWritableVault` to the importer.
+With Git on your `PATH` and the [CLI tool](Nodsoft.MoltenObsidian.Tool/README.md#import-a-github-wiki) installed, import a wiki into a new or empty folder and open it in Obsidian.
+
+```sh
+moltenobsidian import ghwiki https://github.com/owner/project/wiki ./ProjectVault
+```
+
+Omit `./ProjectVault` to use the current directory, which must be empty. Add `--obsidian-links` to convert simple page links to Obsidian wikilinks.
+
+To import from .NET, reference `Nodsoft.MoltenObsidian.Import.GitHubWiki` and pass an empty `IWritableVault` to the importer.
 This example uses `Nodsoft.MoltenObsidian.Vaults.InMemory`. Use `FileSystemVault.FromDirectory` with an empty directory to save a vault you can open in Obsidian.
 
 ```csharp
@@ -172,6 +180,7 @@ Our CLI tool aims at cutting down the menial tasks associated with implementing 
 
 The core and Blazor test projects use [TUnit](https://tunit.dev/) and Microsoft.Testing.Platform.
 Install the SDK selected by `global.json` and the .NET 10 SDK (or ASP.NET Core Runtime 10.0) to test both supported frameworks.
+The CLI import test uses Git on `PATH` to clone a temporary local wiki without contacting GitHub.
 From the repository root, run:
 
 ```shell

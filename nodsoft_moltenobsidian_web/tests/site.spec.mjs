@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 const notes = {
   'Index.md': 'MoltenObsidian',
   'Getting Started.md': 'Getting Started',
+  'Library/GitHub Wiki Import.md': 'Import a GitHub wiki',
   'Library/Markdown Conversion.md': 'Markdown Conversion',
   'Library/Vaults Providers/Index.md': 'Vault Providers',
   'Library/Vaults Providers/Filesystem.md': 'Filesystem Vault Provider',
