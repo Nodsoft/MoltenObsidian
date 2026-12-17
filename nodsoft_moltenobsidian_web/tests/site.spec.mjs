@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import { readdirSync, readFileSync } from 'node:fs';
+import { visit } from 'unist-util-visit';
 
 // Keep this independent of the generated manifest. A missing note must fail even
 // if the build, sitemap and sidebar all omit it together.
@@ -21,6 +23,28 @@ const notes = {
 function route(file) {
   return '/' + file.replace(/(^|\/)Index\.md$/, '$1').replace(/\.md$/, '/');
 }
+
+function countWikilinks(markdown) {
+  // Markdown keeps inline and block code separate from prose text nodes.
+  let count = 0;
+  visit(fromMarkdown(markdown), 'text', ({ value }) => {
+    count += value.match(/\[\[.+?\]\]/g)?.length ?? 0;
+  });
+  return count;
+}
+
+test('wikilink counts exclude code examples and include unresolved prose links', () => {
+  const markdown = [
+    'See [[Tool/Index|CLI]] and `[[Example]]`.',
+    '',
+    '```md',
+    '[[Another example]]',
+    '```',
+    '',
+    '- [[Missing note]]',
+  ].join('\n');
+  expect(countWikilinks(markdown)).toBe(2);
+});
 
 test.beforeEach(async ({ page }) => {
   // The site must work without third-party fonts.
@@ -53,8 +77,8 @@ test('all articles and their local links resolve to content', async ({ page }) =
       const links = await article.locator('a[href]').evaluateAll(items =>
         items.filter(a => a.origin === location.origin).map(a => a.href));
       // The converter can silently drop an unresolved wikilink.
-      const wikilinks = readFileSync('vault/' + file, 'utf8').match(/\[\[.+?\]\]/g) ?? [];
-      expect(links.length, file).toBeGreaterThanOrEqual(wikilinks.length);
+      const markdown = readFileSync('vault/' + file, 'utf8');
+      expect(links.length, file).toBeGreaterThanOrEqual(countWikilinks(markdown));
       for (const url of links) targets.add(url);
     });
   }
