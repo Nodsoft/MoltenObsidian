@@ -129,8 +129,8 @@ internal sealed class WikiLinks(IReadOnlyDictionary<string, WikiFile> files, str
             
             if (useObsidianLinks && target.IsPage && CanUseWikiLink(link, target.Destination, suffix))
             {
-                // A short link from a folder with its own index.md would resolve to that index first.
-                string root = current.Destination.Contains('/') && !target.Destination.Contains('/') ? "/" : "";
+                // Destinations are vault-relative, even when the linking note is in a subfolder.
+                string root = current.Destination.Contains('/') ? "/" : "";
                 label ??= ((LiteralInline)link.FirstChild!).Content.ToString();
                 replacements[link.Span] = $"[[{root}{target.Destination}{suffix}|{label}]]";
                 continue;
@@ -167,10 +167,11 @@ internal sealed class WikiLinks(IReadOnlyDictionary<string, WikiFile> files, str
 
     private static bool CanUseWikiLink(LinkInline link, string destination, string suffix)
     {
+        // Wikilink headings are normalized as text, so percent escapes would be lost.
         if (link.IsImage || link.Reference is not null || link.Title is not null
             || link.FirstChild is not LiteralInline { NextSibling: null } literal
             || literal.Content.AsSpan().ContainsAny('|', '[', ']') || destination.AsSpan().ContainsAny('#', '[', ']')
-            || suffix.StartsWith('?') || suffix.AsSpan().ContainsAny('|', '[', ']'))
+            || suffix.StartsWith('?') || suffix.AsSpan().ContainsAny("%|[]"))
         {
             return false;
         }

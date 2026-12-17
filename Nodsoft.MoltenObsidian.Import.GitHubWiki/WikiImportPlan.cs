@@ -161,7 +161,16 @@ internal sealed class WikiImportPlan
     private static string FolderName(string label)
     {
         string name = new string(label.Select(c => InvalidCharacter(c) ? '-' : c).ToArray()).Trim(' ', '.');
-        return string.IsNullOrWhiteSpace(name) ? "_" : name;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "_";
+        }
+
+        // Windows reserves device names even with extensions such as NUL.tar.gz.
+        string stem = name.Split('.', 2)[0].TrimEnd(' ').ToUpperInvariant();
+        bool reserved = stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
+            || (stem.Length == 4 && stem[..3] is "COM" or "LPT" && "123456789¹²³".Contains(stem[3]));
+        return reserved ? "_" + name : name;
     }
 
     private static bool InvalidCharacter(char c) => char.IsControl(c) || c is '/' or '\\' or ':' or '<' or '>' or '"' or '|' or '?' or '*';

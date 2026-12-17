@@ -1,4 +1,6 @@
 using System.Text;
+using Markdig.Extensions.AutoIdentifiers;
+using Nodsoft.MoltenObsidian.Converter;
 using Nodsoft.MoltenObsidian.Import.GitHubWiki;
 using Nodsoft.MoltenObsidian.Vault;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
@@ -113,6 +115,46 @@ public sealed class GitHubWikiImporterTests
         await Assert.That(html).Contains("href=\"Docs/Guide\" title=\"Details\">Details</a>");
     }
 
+    /// <summary>A note in a folder must address the intended page from the vault root.</summary>
+    [Test]
+    public async Task ImportDirectory_AnchorsNestedWikiLinksToVaultRoot()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("A/Current.md", "[Open](/A/B/Page)");
+        fixture.Add("A/B/Page.md", "Intended");
+        fixture.Add("A/A/B/Page.md", "Other");
+
+        await GitHubWikiImporter.ImportDirectoryAsync(fixture.Source, fixture.Vault, useObsidianLinks: true);
+
+        await Assert.That(await fixture.Read("A/Current.md")).IsEqualTo("[[/A/B/Page.md|Open]]");
+        string html = (await fixture.Vault.Notes["A/Current.md"].ReadDocumentAsync()).ToHtml();
+        await Assert.That(html).Contains("href=\"A/B/Page\"");
+    }
+
+    /// <summary>Encoded heading fragments must survive relocation and rendering unchanged.</summary>
+    [Test]
+    public async Task ImportDirectory_KeepsEncodedFragmentsInMarkdown()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("Home.md", "[Open](Guide#caf%C3%A9) and [[Guide#caf%C3%A9|Details]]");
+        fixture.Add("_Sidebar.md", "# Docs\n- [Guide](Guide)");
+        fixture.Add("Guide.md", "## Café");
+
+        await GitHubWikiImporter.ImportDirectoryAsync(fixture.Source, fixture.Vault, useObsidianLinks: true);
+
+        await Assert.That(await fixture.Read("index.md"))
+            .IsEqualTo("[Open](Docs/Guide.md#caf%C3%A9) and [Details](Docs/Guide.md#caf%C3%A9)");
+        string html = (await fixture.Vault.Notes["index.md"].ReadDocumentAsync()).ToHtml();
+        await Assert.That(html).Contains("href=\"Docs/Guide.md#caf%C3%A9\"");
+
+        // GitHub preserves accents in heading IDs. The default HTML pipeline folds them to ASCII.
+        var builder = new ObsidianPipelineBuilder();
+        builder.Extensions.Replace<AutoIdentifierExtension>(new AutoIdentifierExtension(AutoIdentifierOptions.GitHub));
+        string guide = (await fixture.Vault.Notes["Docs/Guide.md"].ReadDocumentAsync())
+            .ToHtml(new ObsidianHtmlConverter(builder.Build()));
+        await Assert.That(guide).Contains("id=\"café\"");
+    }
+
     /// <summary>A folder index can link back to Home and keep table cells intact.</summary>
     [Test]
     public async Task ImportDirectory_NestedIndexLinksToRoot()
@@ -187,6 +229,33 @@ public sealed class GitHubWikiImporterTests
         fixture.Add("A.md", "text");
         await GitHubWikiImporter.ImportDirectoryAsync(fixture.Source, fixture.Vault);
         await Assert.That(fixture.Vault.Notes.Keys).IsEquivalentTo(["-escape-name-/obsidian/A.md"]);
+    }
+
+    /// <summary>Headings and parent labels produce portable paths before links are rewritten.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ImportDirectory_NormalizesWindowsDeviceNames(bool fileSystem)
+    {
+        using var fixture = new Fixture(fileSystem);
+        fixture.Add("_Sidebar.md", """
+            # CON
+            - [Guide](Guide)
+            - [aUx.tar.gz](Setup)
+              - COM1
+                - lpt²
+                  - COM10
+                    - [Install](Install)
+            """);
+        fixture.Add("Guide.md", "[Setup](Setup)");
+        fixture.Add("Setup.md", "Setup");
+        fixture.Add("Install.md", "Install");
+
+        var paths = await GitHubWikiImporter.ImportDirectoryAsync(fixture.Source, fixture.Vault);
+
+        await Assert.That(await fixture.Read("_CON/Guide.md")).IsEqualTo("[Setup](_aUx.tar.gz/index.md)");
+        await Assert.That(paths["Setup.md"]).IsEqualTo("_CON/_aUx.tar.gz/index.md");
+        await Assert.That(paths["Install.md"]).IsEqualTo("_CON/_aUx.tar.gz/_COM1/_lpt²/COM10/Install.md");
     }
 
     private sealed class Fixture(bool fileSystem = false) : IDisposable

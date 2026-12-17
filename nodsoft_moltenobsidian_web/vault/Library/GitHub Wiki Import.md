@@ -65,6 +65,8 @@ For example, suppose `_Sidebar.md` contains this heading and nested bullet list.
 
 The heading creates the `Docs` folder. Because **Setup** has children, its label names a folder and its linked page becomes that folder's `index.md`. A parent without a link just groups its children in a folder.
 
+The importer prefixes generated folder names reserved by Windows with `_` on every platform. For example, the heading `# CON` creates `_CON`. The importer checks for path conflicts after renaming folders and before writing to the vault.
+
 Both methods return a dictionary mapping each imported file's wiki-relative path to its vault-relative path. Here's the output for a wiki with this sidebar, a home page, an unlisted FAQ, and an image.
 
 ```text
@@ -81,4 +83,20 @@ img/setup.png -> img/setup.png
 
 By default, the importer rewrites local links and images as relative Markdown paths. In the example above, `[Install](Install#linux)` in `Home.md` becomes `[Install](Docs/Setup/Install.md#linux)` in `index.md`.
 
-Pass `useObsidianLinks: true` to either method to convert simple page links to Obsidian wikilinks. Images, links in tables, reference links, and links with titles keep Markdown syntax. External links and unresolved targets stay unchanged in both modes.
+Pass `useObsidianLinks: true` to either method to convert simple page links to Obsidian wikilinks. In nested notes, generated wikilinks start at the vault root, as in `[[/Docs/Setup/Install.md|Install]]`. Images, links in tables, reference links, and links with titles or percent-encoded fragments keep Markdown syntax. External links and unresolved targets stay unchanged in both modes.
+
+### Rendering links to accented headings
+
+The importer preserves fragments such as `#caf%C3%A9` in both modes. The default HTML converter gives the heading `Café` the ID `cafe`. To match the decoded fragment `café`, use GitHub-style heading IDs when rendering the imported notes.
+
+```csharp
+using Markdig.Extensions.AutoIdentifiers;
+using Nodsoft.MoltenObsidian;
+using Nodsoft.MoltenObsidian.Converter;
+
+var builder = new ObsidianPipelineBuilder();
+builder.Extensions.Replace<AutoIdentifierExtension>(new AutoIdentifierExtension(AutoIdentifierOptions.GitHub));
+var converter = new ObsidianHtmlConverter(builder.Build());
+var note = await vault.Notes["index.md"].ReadDocumentAsync();
+string html = note.ToHtml(converter);
+```
