@@ -54,6 +54,7 @@ public sealed class FtpRemoteVault : IVault
     {
         FtpRemoteVault vault = new()
         {
+            Name = manifest.Name,
             Manifest = manifest,
             AsyncFtpClient = ftpClient
         };
@@ -86,9 +87,9 @@ public sealed class FtpRemoteVault : IVault
 
             vault._files.Add(file.Path, file);
 
-            if(file.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            if (file is IVaultNote note)
             {
-				vault._notes.Add(file.Path, (IVaultNote)file);
+                vault._notes.Add(file.Path, note);
             }
         }
 
