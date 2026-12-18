@@ -30,6 +30,19 @@ For small vaults, `byte[] bytes = await vault.ExportArchiveBytesAsync();` return
 | `VaultArchiveFormat.Zip` (default) | `.zip` | `application/zip` |
 | `VaultArchiveFormat.TarGZip` | `.tar.gz` | `application/gzip` |
 | `VaultArchiveFormat.TarBZip2` | `.tar.bz2` | `application/x-bzip2` |
+| `VaultArchiveFormat.TarZstd` | `.tar.zst` | `application/zstd` |
+
+## Choose a Zstandard level
+
+Both export methods accept `zstdLevel` with `VaultArchiveFormat.TarZstd`. Omit it or pass `0` for the default level of `3`. The supported range is `-131072` through `22`. Negative levels favor speed. Higher positive levels can produce smaller files, with increased CPU and memory use, especially at levels 20–22.
+
+```csharp
+await using var archive = File.Create("MyVault.tar.zst");
+await vault.ExportArchiveAsync(archive, VaultArchiveFormat.TarZstd, zstdLevel: 12);
+byte[] bytes = await vault.ExportArchiveBytesAsync(VaultArchiveFormat.TarZstd, zstdLevel: -3);
+```
+
+An out-of-range level or a level supplied for another format fails before writing any bytes. To open a `.tar.zst` file, use an extractor that supports Zstandard-compressed TAR archives.
 
 ## Offer an ASP.NET Core download
 

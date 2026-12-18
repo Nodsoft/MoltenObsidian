@@ -165,10 +165,11 @@ The component renders nested lists and marks the link matching the current URL f
 
 ## Export an editable vault
 
-Use the [CLI tool](Nodsoft.MoltenObsidian.Tool/README.md#export-an-editable-vault) to create a ZIP, `.tar.gz` or `.tar.bz2` archive. Extract it into a new folder and open that folder in Obsidian.
+Use the [CLI tool](Nodsoft.MoltenObsidian.Tool/README.md#export-an-editable-vault) to create a ZIP, `.tar.gz`, `.tar.bz2` or Zstandard (`.tar.zst`) archive. Extract it into a new folder and open that folder in Obsidian.
 
 ```sh
 moltenobsidian export archive --from-folder ./MyVault -o MyVault.zip
+moltenobsidian export archive --from-folder ./MyVault -o MyVault.tar.zst --zstd-level=-3
 moltenobsidian export archive --from-url https://example.com/vault/moltenobsidian.manifest.json -o MyVault.tar.gz
 ```
 
@@ -180,6 +181,7 @@ In .NET, install `Nodsoft.MoltenObsidian.Export.Archive` and import `Nodsoft.Mol
 await using var output = File.Create("MyVault.zip");
 await vault.ExportArchiveAsync(output);
 byte[] bytes = await vault.ExportArchiveBytesAsync(VaultArchiveFormat.TarGZip);
+byte[] zstd = await vault.ExportArchiveBytesAsync(VaultArchiveFormat.TarZstd, zstdLevel: 12);
 ```
 
 The [library guide](nodsoft_moltenobsidian_web/vault/Library/Vault%20Archive%20Export.md) covers provider exclusions, temporary storage and an authorized ASP.NET Core download endpoint.
