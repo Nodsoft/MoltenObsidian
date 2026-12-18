@@ -179,14 +179,14 @@ public sealed class GitHubWikiImporterTests
         await Assert.That(html).Contains("href=\"index\"");
     }
 
-    /// <summary>Remote import accepts the public cancellationToken argument and honors pre-cancellation.</summary>
+    /// <summary>Remote import accepts the public ct argument and honors pre-cancellation.</summary>
     [Test]
     [Property("Description", "Passing an already cancelled token by name stops the wiki import before cloning and leaves the vault empty.")]
     public async Task Import_PreCancelledTokenLeavesVaultEmpty()
     {
         var vault = new InMemoryVault("test");
         await Assert.That(async () => await GitHubWikiImporter.ImportAsync("owner", "repo", vault,
-            cancellationToken: new CancellationToken(canceled: true))).ThrowsExactly<OperationCanceledException>();
+            ct: new CancellationToken(canceled: true))).ThrowsExactly<OperationCanceledException>();
         await Assert.That(vault.Files).IsEmpty();
         await Assert.That(vault.Folders).IsEmpty();
     }
