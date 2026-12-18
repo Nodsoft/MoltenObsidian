@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using Nodsoft.MoltenObsidian.Vault;
+using SharpCompress.Compressors.ZStandard;
 
 namespace Nodsoft.MoltenObsidian.Export.Archive;
 
@@ -10,7 +12,9 @@ public enum VaultArchiveFormat
 	/// <summary>POSIX TAR compressed with gzip.</summary>
 	TarGZip,
 	/// <summary>POSIX TAR compressed with bzip2.</summary>
-	TarBZip2
+	TarBZip2,
+	/// <summary>POSIX TAR compressed with Zstandard.</summary>
+	TarZstd
 }
 
 /// <summary>Exports the original files and folders exposed by a vault.</summary>
@@ -22,8 +26,22 @@ public static class VaultArchiveExtensions
 	/// Discard partial output on error or cancellation. Non-seekable TAR inputs require temporary storage.
 	/// </remarks>
 	/// <exception cref="InvalidDataException">A path is unsafe or conflicts with another entry.</exception>
-	public static async Task ExportArchiveAsync(this IVault vault, Stream destination,
+	public static Task ExportArchiveAsync(this IVault vault, Stream destination,
 		VaultArchiveFormat format = VaultArchiveFormat.Zip, CancellationToken ct = default)
+		=> ExportCoreAsync(vault, destination, format, null, ct);
+
+	/// <summary>Writes a Zstandard-compressed TAR, leaving the destination open.</summary>
+	/// <remarks>Negative levels favor speed. Zero selects the default level (3).</remarks>
+	/// <exception cref="ArgumentException">The format is not <see cref="VaultArchiveFormat.TarZstd"/>.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">The level is outside the Zstandard range.</exception>
+	// Keep calls such as ExportArchiveAsync(output, format, default) bound to the cancellation overload.
+	[OverloadResolutionPriority(-1)]
+	public static Task ExportArchiveAsync(this IVault vault, Stream destination,
+		VaultArchiveFormat format, int zstdLevel, CancellationToken ct = default)
+		=> ExportCoreAsync(vault, destination, format, zstdLevel, ct);
+
+	private static async Task ExportCoreAsync(IVault vault, Stream destination,
+		VaultArchiveFormat format, int? zstdLevel, CancellationToken ct)
 	{
 		ArgumentNullException.ThrowIfNull(vault);
 		ArgumentNullException.ThrowIfNull(destination);
@@ -31,10 +49,17 @@ public static class VaultArchiveExtensions
 			throw new ArgumentException("The destination must be writable.", nameof(destination));
 		if (!Enum.IsDefined(format))
 			throw new ArgumentOutOfRangeException(nameof(format));
+		if (zstdLevel is int level)
+		{
+			if (format != VaultArchiveFormat.TarZstd)
+				throw new ArgumentException("A Zstandard level requires the TarZstd format.", nameof(zstdLevel));
+			ArgumentOutOfRangeException.ThrowIfLessThan(level, Compressor.MinCompressionLevel, nameof(zstdLevel));
+			ArgumentOutOfRangeException.ThrowIfGreaterThan(level, Compressor.MaxCompressionLevel, nameof(zstdLevel));
+		}
 
 		ct.ThrowIfCancellationRequested();
 		var entries = Snapshot(vault, ct);
-		await using ArchiveWriter writer = await ArchiveWriter.CreateAsync(destination, format, ct);
+		await using ArchiveWriter writer = await ArchiveWriter.CreateAsync(destination, format, zstdLevel, ct);
 		foreach (var (path, file) in entries)
 		{
 			ct.ThrowIfCancellationRequested();
@@ -84,11 +109,24 @@ public static class VaultArchiveExtensions
 	}
 
 	/// <summary>Returns the entire archive in memory. Prefer the stream overload for large vaults.</summary>
-	public static async Task<byte[]> ExportArchiveBytesAsync(this IVault vault,
+	public static Task<byte[]> ExportArchiveBytesAsync(this IVault vault,
 		VaultArchiveFormat format = VaultArchiveFormat.Zip, CancellationToken ct = default)
+		=> ExportBytesCoreAsync(vault, format, null, ct);
+
+	/// <summary>Returns a Zstandard-compressed TAR in memory at the requested level.</summary>
+	/// <remarks>Negative levels favor speed. Zero selects the default level (3).</remarks>
+	/// <exception cref="ArgumentException">The format is not <see cref="VaultArchiveFormat.TarZstd"/>.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">The level is outside the Zstandard range.</exception>
+	[OverloadResolutionPriority(-1)]
+	public static Task<byte[]> ExportArchiveBytesAsync(this IVault vault,
+		VaultArchiveFormat format, int zstdLevel, CancellationToken ct = default)
+		=> ExportBytesCoreAsync(vault, format, zstdLevel, ct);
+
+	private static async Task<byte[]> ExportBytesCoreAsync(IVault vault, VaultArchiveFormat format,
+		int? zstdLevel, CancellationToken ct)
 	{
 		using MemoryStream buffer = new();
-		await vault.ExportArchiveAsync(buffer, format, ct);
+		await ExportCoreAsync(vault, buffer, format, zstdLevel, ct);
 		return buffer.ToArray();
 	}
 

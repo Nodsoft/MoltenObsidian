@@ -1,18 +1,21 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using SharpCompress.Compressors.BZip2;
+using SharpCompress.Compressors.ZStandard;
 
 namespace Nodsoft.MoltenObsidian.Export.Archive;
 
 internal abstract class ArchiveWriter : IAsyncDisposable
 {
-	public static async Task<ArchiveWriter> CreateAsync(Stream destination, VaultArchiveFormat format, CancellationToken ct)
+	public static async Task<ArchiveWriter> CreateAsync(Stream destination, VaultArchiveFormat format, int? zstdLevel, CancellationToken ct)
 		=> format switch
 		{
 			VaultArchiveFormat.Zip => await ZipWriter.OpenAsync(destination, ct),
 			VaultArchiveFormat.TarGZip => new TarArchiveWriter(new GZipStream(destination, CompressionLevel.Optimal, leaveOpen: true)),
 			VaultArchiveFormat.TarBZip2 => new TarArchiveWriter(await BZip2Stream.CreateAsync(destination,
 				SharpCompress.Compressors.CompressionMode.Compress, decompressConcatenated: false, leaveOpen: true, cancellationToken: ct)),
+			VaultArchiveFormat.TarZstd => new TarArchiveWriter(new CompressionStream(destination,
+				level: zstdLevel is null or 0 ? Compressor.DefaultCompressionLevel : zstdLevel.Value, leaveOpen: true)),
 			_ => throw new ArgumentOutOfRangeException(nameof(format))
 		};
 
