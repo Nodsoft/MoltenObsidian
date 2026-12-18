@@ -86,7 +86,7 @@ public sealed class GenerateStaticSiteCommandSettings : CommandSettings
         {
 	        if (!Uri.IsWellFormedUriString(RemoteManifestUrlString, UriKind.Absolute))
             {
-                return ValidationResult.Error($"The url {RemoteManifestUrlString} is not valid or is not an absolute path");
+                return ValidationResult.Error("The url is not valid or is not an absolute path");
             }
             
             RemoteManifestUri = new(RemoteManifestUrlString);
@@ -110,7 +110,8 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 {
     public override async Task<int> ExecuteAsync(CommandContext context, GenerateStaticSiteCommandSettings settings, CancellationToken ct)
 	{
-		IVault vault = await StaticSiteGenerator.CreateReadVaultAsync(settings);
+		await using var source = await StaticSiteGenerator.CreateReadVaultAsync(settings, ct);
+		IVault vault = source.Vault;
 		
 		if (settings.DebugMode)
         {
