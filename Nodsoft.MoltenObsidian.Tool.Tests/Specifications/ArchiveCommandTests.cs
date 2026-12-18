@@ -15,6 +15,8 @@ public sealed class ArchiveCommandTests
 	[Arguments("vault", "tar.gz", "vault.tar.gz", VaultArchiveFormat.TarGZip)]
 	[Arguments("vault.tar.gz", null, "vault.tar.gz", VaultArchiveFormat.TarGZip)]
 	[Arguments("vault.TAR.BZ2", "tar.bz2", "vault.TAR.BZ2", VaultArchiveFormat.TarBZip2)]
+	[Arguments("vault", "Tar.Zst", "vault.tar.zst", VaultArchiveFormat.TarZstd)]
+	[Arguments("vault.TAR.ZST", null, "vault.TAR.ZST", VaultArchiveFormat.TarZstd)]
 	[Arguments("vault.backup.zip", null, "vault.backup.zip", VaultArchiveFormat.Zip)]
 	public async Task Format_SelectsWriter(string output, string? format, string name, VaultArchiveFormat expected)
 	{
@@ -27,6 +29,26 @@ public sealed class ArchiveCommandTests
 		await Assert.That(result.Successful).IsTrue().Because(result.Message ?? "");
 		await Assert.That(settings.Destination.Name).IsEqualTo(name);
 		await Assert.That(settings.ArchiveFormat).IsEqualTo(expected);
+	}
+
+	/// <summary>Check legal boundary values without allocating a high-level compressor.</summary>
+	[Test]
+	[Property("Description", "An inferred Zstandard archive accepts both ends of the compression range and zero for the default level.")]
+	[Arguments(-131072)]
+	[Arguments(0)]
+	[Arguments(22)]
+	public async Task ZstdLevel_AcceptsBoundsAndDefault(int level)
+	{
+		await using var cli = new CliWorkspace();
+		var settings = new ExportArchiveSettings
+		{
+			FromUrl = "https://example.invalid/data.json", Output = cli.PathTo("vault.tar.zst"),
+			ZstdLevel = level.ToString(System.Globalization.CultureInfo.InvariantCulture)
+		};
+		var result = settings.Validate();
+		await Assert.That(result.Successful).IsTrue().Because(result.Message ?? "");
+		await Assert.That(settings.ArchiveFormat).IsEqualTo(VaultArchiveFormat.TarZstd);
+		await Assert.That(settings.ParsedZstdLevel).IsEqualTo(level);
 	}
 
 	/// <summary>Check publication and cleanup even if the operation is cancelled after validation.</summary>

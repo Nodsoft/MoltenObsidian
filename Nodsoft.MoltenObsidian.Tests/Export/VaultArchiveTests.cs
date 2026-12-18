@@ -7,6 +7,7 @@ using Nodsoft.MoltenObsidian.Vault;
 using Nodsoft.MoltenObsidian.Vaults.Http;
 using Nodsoft.MoltenObsidian.Vaults.InMemory;
 using SharpCompress.Compressors.BZip2;
+using SharpCompress.Compressors.ZStandard;
 
 namespace Nodsoft.MoltenObsidian.Tests.Export;
 
@@ -19,6 +20,7 @@ public sealed class VaultArchiveTests
 	[Arguments(VaultArchiveFormat.Zip)]
 	[Arguments(VaultArchiveFormat.TarGZip)]
 	[Arguments(VaultArchiveFormat.TarBZip2)]
+	[Arguments(VaultArchiveFormat.TarZstd)]
 	public async Task Buffer_PreservesPathsAndBytes(VaultArchiveFormat format)
 	{
 		var vault = new InMemoryVault("No enclosing directory");
@@ -44,6 +46,7 @@ public sealed class VaultArchiveTests
 	[Arguments(VaultArchiveFormat.Zip)]
 	[Arguments(VaultArchiveFormat.TarGZip)]
 	[Arguments(VaultArchiveFormat.TarBZip2)]
+	[Arguments(VaultArchiveFormat.TarZstd)]
 	public async Task EmptyVault_LeavesDestinationOpen(VaultArchiveFormat format)
 	{
 		using var output = new MemoryStream();
@@ -59,6 +62,7 @@ public sealed class VaultArchiveTests
 	[Arguments(VaultArchiveFormat.Zip)]
 	[Arguments(VaultArchiveFormat.TarGZip)]
 	[Arguments(VaultArchiveFormat.TarBZip2)]
+	[Arguments(VaultArchiveFormat.TarZstd)]
 	public async Task Download_StreamsThroughKestrel(VaultArchiveFormat format)
 	{
 		var ct = TestContext.Current!.Execution.CancellationToken;
@@ -90,17 +94,95 @@ public sealed class VaultArchiveTests
 		await Assert.That(requests).IsEqualTo(1);
 	}
 
+	/// <summary>Compare the exact TAR payload with a reference encoding at the requested level.</summary>
+	[Test]
+	[Property("Description", "Zstandard uses the selected fast or positive level. Zero and an omitted level both use level 3.")]
+	[Arguments(null)]
+	[Arguments(0)]
+	[Arguments(-131072)]
+	[Arguments(-3)]
+	[Arguments(12)]
+	public async Task Zstd_UsesRequestedLevel(int? level)
+	{
+		var vault = new InMemoryVault("Levels");
+		var note = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Read [[Home]] and [[Index]].\n", 1024)));
+		await vault.WriteNoteAsync("Intro.md", note);
+		var bytes = level is int value
+			? await vault.ExportArchiveBytesAsync(VaultArchiveFormat.TarZstd, value)
+			: await vault.ExportArchiveBytesAsync(VaultArchiveFormat.TarZstd);
+		await Assert.That(Read(bytes, VaultArchiveFormat.TarZstd)["Intro.md"].SequenceEqual(note)).IsTrue();
+
+		// Reuse the original TAR bytes so that timestamps in its headers cannot affect this comparison.
+		using var compressed = new MemoryStream(bytes);
+		using var tar = new DecompressionStream(compressed);
+		using var expected = new MemoryStream();
+		await using (var encoder = new CompressionStream(expected, level is null or 0 ? 3 : level.Value))
+			await tar.CopyToAsync(encoder);
+		await Assert.That(bytes.SequenceEqual(expected.ToArray())).IsTrue();
+	}
+
+	/// <summary>Validate the highest level without reserving the encoder's large working buffers.</summary>
+	[Test]
+	[Property("Description", "The maximum Zstandard level passes validation and respects cancellation before any writes.")]
+	public async Task Zstd_MaximumLevelHonorsCancellation()
+	{
+		using var output = new MemoryStream();
+		var vault = new InMemoryVault("Cancelled");
+		await Assert.That(() => vault.ExportArchiveAsync(output, VaultArchiveFormat.TarZstd, 22, new CancellationToken(true)))
+			.ThrowsExactly<OperationCanceledException>();
+		await Assert.That(output.Length).IsEqualTo(0);
+	}
+
+	/// <summary>Reject levels outside the codec's supported range.</summary>
+	[Test]
+	[Property("Description", "Both overloads reject out-of-range levels before creating an archive or writing to the destination.")]
+	[Arguments(-131073)]
+	[Arguments(23)]
+	public async Task Zstd_RejectsInvalidLevel(int level)
+	{
+		var vault = new InMemoryVault("Invalid level");
+		using var output = new MemoryStream();
+		await Assert.That(() => vault.ExportArchiveAsync(output, VaultArchiveFormat.TarZstd, level))
+			.ThrowsExactly<ArgumentOutOfRangeException>();
+		await Assert.That(async () => { await vault.ExportArchiveBytesAsync(VaultArchiveFormat.TarZstd, level); })
+			.ThrowsExactly<ArgumentOutOfRangeException>();
+		await Assert.That(output.Length).IsEqualTo(0);
+	}
+
+	/// <summary>Check compatibility with calls using the default literal for cancellation.</summary>
+	[Test]
+	[Property("Description", "Existing formats still accept a default cancellation token and reject even an explicit zero Zstandard level.")]
+	[Arguments(VaultArchiveFormat.Zip)]
+	[Arguments(VaultArchiveFormat.TarGZip)]
+	[Arguments(VaultArchiveFormat.TarBZip2)]
+	public async Task OtherFormats_RejectZstdLevel(VaultArchiveFormat format)
+	{
+		var vault = new InMemoryVault("Compatibility");
+		using var output = new MemoryStream();
+		await Assert.That(() => vault.ExportArchiveAsync(output, format, zstdLevel: 0))
+			.ThrowsExactly<ArgumentException>();
+		await Assert.That(async () => { await vault.ExportArchiveBytesAsync(format, zstdLevel: 0); })
+			.ThrowsExactly<ArgumentException>();
+		await Assert.That(output.Length).IsEqualTo(0);
+
+		await vault.ExportArchiveAsync(output, format, default);
+		await Assert.That(output.Length).IsGreaterThan(0);
+		await Assert.That((await vault.ExportArchiveBytesAsync(format, default)).Length).IsGreaterThan(0);
+	}
+
 	/// <summary>A provider can finish opening a stream after the caller cancelled.</summary>
 	[Test]
 	[Property("Description", "Cancelling a direct vault export stops waiting for HTTP headers and closes a late stream without touching the destination again.")]
-	public async Task Cancelled_DuringFileOpenReleasesLateStream()
+	[Arguments(VaultArchiveFormat.Zip)]
+	[Arguments(VaultArchiveFormat.TarZstd)]
+	public async Task Cancelled_DuringFileOpenReleasesLateStream(VaultArchiveFormat format)
 	{
 		using var handler = new DelayedResponse();
 		using var client = new HttpClient(handler) { BaseAddress = new("https://example.invalid/") };
 		var vault = HttpRemoteVault.FromManifest(new() { Files = [new() { Path = "pending.bin" }] }, client);
 		using var output = new MemoryStream();
 		using var cancellation = new CancellationTokenSource();
-		var export = vault.ExportArchiveAsync(output, ct: cancellation.Token);
+		var export = vault.ExportArchiveAsync(output, format, cancellation.Token);
 		await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		await cancellation.CancelAsync();
 		try
@@ -192,9 +274,13 @@ public sealed class VaultArchiveTests
 		}
 		else
 		{
-			using Stream decompressed = format == VaultArchiveFormat.TarGZip
-				? new GZipStream(input, CompressionMode.Decompress)
-				: BZip2Stream.Create(input, SharpCompress.Compressors.CompressionMode.Decompress, false);
+			using Stream decompressed = format switch
+			{
+				VaultArchiveFormat.TarGZip => new GZipStream(input, CompressionMode.Decompress),
+				VaultArchiveFormat.TarBZip2 => BZip2Stream.Create(input, SharpCompress.Compressors.CompressionMode.Decompress, false),
+				VaultArchiveFormat.TarZstd => new DecompressionStream(input),
+				_ => throw new ArgumentOutOfRangeException(nameof(format))
+			};
 			using TarReader tar = new(decompressed);
 			while (tar.GetNextEntry() is { } entry)
 				files.Add(entry.Name, Bytes(entry.DataStream));

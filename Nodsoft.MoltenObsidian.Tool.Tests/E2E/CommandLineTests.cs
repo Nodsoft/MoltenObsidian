@@ -37,7 +37,7 @@ public sealed class CommandLineTests
 	/// <summary>Command help must be available without any inputs and omit the hidden debug switch.</summary>
 	[Test]
 	[Property("Description", "Each command lists its public arguments and options with --help, hides --debug and creates no files.")]
-	[Arguments("export", "archive", new[] { "--from-folder", "--from-url", "--output", "--format", "--exclude-obsidian", "--force" })]
+	[Arguments("export", "archive", new[] { "--from-folder", "--from-url", "--output", "--format", "tar.zst", "--zstd-level", "--exclude-obsidian", "--force" })]
 	[Arguments("import", "ghwiki", new[] { "<LINK>", "[LOCATION]", "--obsidian-links" })]
 	[Arguments("manifest", "generate", new[] { "<VAULT_PATH>", "--output", "--force", "--ignore-folder", "--ignore-file", "--include-page-trees", "--watch" })]
 	[Arguments("ssg", "generate", new[] { "--from-folder", "--from-url", "--output-path", "--ignored-files", "--ignored-folders", "--generate-manifest", "--include-page-trees", "--watch" })]

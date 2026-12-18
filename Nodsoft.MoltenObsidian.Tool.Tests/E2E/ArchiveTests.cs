@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using SharpCompress.Compressors.BZip2;
+using SharpCompress.Compressors.ZStandard;
 
 namespace Nodsoft.MoltenObsidian.Tool.Tests.E2E;
 
@@ -11,25 +12,51 @@ public sealed class ArchiveTests
 {
 	/// <summary>Read the CLI's actual compressed TAR files.</summary>
 	[Test]
-	[Property("Description", "Both explicit compression options add their compound suffix and produce a TAR containing the original note.")]
-	[Arguments("tar.gz")]
-	[Arguments("tar.bz2")]
-	public async Task CompressedTar_AddsSuffixAndPreservesNote(string format)
+	[Property("Description", "Explicit formats and inferred suffixes produce readable compressed TAR files with the original note, including positive and negative Zstandard levels.")]
+	[Arguments("backup.tar.gz", new[] { "--format", "tar.gz", "-o", "backup" })]
+	[Arguments("backup.tar.bz2", new[] { "--format", "tar.bz2", "-o", "backup" })]
+	[Arguments("backup.tar.zst", new[] { "--format", "TAR.ZST", "-o", "backup" })]
+	[Arguments("backup.TAR.ZST", new[] { "-o", "backup.TAR.ZST", "--zstd-level=-3" })]
+	[Arguments("backup.tar.zst", new[] { "-o", "backup.tar.zst", "--zstd-level", "6" })]
+	public async Task CompressedTar_PreservesNote(string output, string[] options)
 	{
 		await using var cli = new CliWorkspace();
 		cli.WriteText("source/Note.md", "[[Home]]");
-		var result = await cli.RunAsync("export", "archive", "--from-folder", "source", "--format", format, "-o", "backup");
+		var result = await cli.RunAsync(["export", "archive", "--from-folder", "source", .. options]);
 		await result.AssertSuccessAsync();
-		using var archive = File.OpenRead(cli.PathTo("backup." + format));
-		using Stream decompressed = format == "tar.gz"
-			? new GZipStream(archive, CompressionMode.Decompress)
-			: BZip2Stream.Create(archive, SharpCompress.Compressors.CompressionMode.Decompress, false);
+		using var archive = File.OpenRead(cli.PathTo(output));
+		using Stream decompressed = Path.GetExtension(output).ToLowerInvariant() switch
+		{
+			".gz" => new GZipStream(archive, CompressionMode.Decompress),
+			".bz2" => BZip2Stream.Create(archive, SharpCompress.Compressors.CompressionMode.Decompress, false),
+			".zst" => new DecompressionStream(archive),
+			_ => throw new ArgumentOutOfRangeException(nameof(output))
+		};
 		using var reader = new TarReader(decompressed);
 		var note = reader.GetNextEntry()!;
 		await Assert.That(note.Name).IsEqualTo("Note.md");
 		using var data = new StreamReader(note.DataStream!);
 		await Assert.That(data.ReadToEnd()).IsEqualTo("[[Home]]");
 		await Assert.That(reader.GetNextEntry()).IsNull();
+	}
+
+	/// <summary>Verify the CLI passes a fast level through to the encoder.</summary>
+	[Test]
+	[Property("Description", "The CLI produces the same Zstandard frame as compressing its TAR payload directly at the requested negative level.")]
+	public async Task Zstd_UsesCliLevel()
+	{
+		await using var cli = new CliWorkspace();
+		cli.WriteText("source/Note.md", string.Concat(Enumerable.Repeat("Read [[Home]] and [[Index]].\n", 1024)));
+		var result = await cli.RunAsync("export", "archive", "--from-folder", "source", "--zstd-level=-3", "-o", "backup.tar.zst");
+		await result.AssertSuccessAsync();
+
+		byte[] bytes = File.ReadAllBytes(cli.PathTo("backup.tar.zst"));
+		using var input = new MemoryStream(bytes);
+		using var tar = new DecompressionStream(input);
+		using var expected = new MemoryStream();
+		await using (var encoder = new CompressionStream(expected, level: -3))
+			await tar.CopyToAsync(encoder);
+		await Assert.That(bytes.SequenceEqual(expected.ToArray())).IsTrue();
 	}
 
 	/// <summary>Local exports preserve the source, including configuration unless explicitly excluded.</summary>
@@ -77,7 +104,7 @@ public sealed class ArchiveTests
 
 	/// <summary>Reject invalid inputs before opening any output stream.</summary>
 	[Test]
-	[Property("Description", "Invalid sources, paths, format conflicts and accidental overwrites return a failure and leave the workspace unchanged.")]
+	[Property("Description", "Invalid sources, paths, formats, compression levels and accidental overwrites return a failure and leave the workspace unchanged.")]
 	[Arguments(new[] { "-o", "test.zip" }, "exactly one")]
 	[Arguments(new[] { "--from-folder", "vault", "--from-url", "https://example.invalid/", "-o", "a" }, "exactly one")]
 	[Arguments(new[] { "--from-folder", "missing", "-o", "a" }, "does not exist")]
@@ -86,6 +113,14 @@ public sealed class ArchiveTests
 	[Arguments(new[] { "--from-folder", "vault", "-o", "vault/a.zip" }, "outside")]
 	[Arguments(new[] { "--from-folder", "vault", "-o", "test.rar" }, "Supported archive formats")]
 	[Arguments(new[] { "--from-folder", "vault", "-o", "a.tar.gz", "--format", "zip" }, "conflicts")]
+	[Arguments(new[] { "--from-folder", "vault", "-o", "a.tar.zst", "--format", "tar.gz" }, "conflicts")]
+	[Arguments(new[] { "--from-folder", "vault", "-o", "a.tar.zst", "--zstd-level=-131073" }, "--zstd-level")]
+	[Arguments(new[] { "--from-folder", "vault", "-o", "a.tar.zst", "--zstd-level", "23" }, "--zstd-level")]
+	[Arguments(new[] { "--from-folder", "vault", "-o", "a.tar.zst", "--zstd-level", "fast" }, "--zstd-level must be an integer")]
+	[Arguments(new[] { "--from-folder", "vault", "-o", "a.tar.zst", "--zstd-level", "999999999999" }, "--zstd-level must be an integer")]
+	[Arguments(new[] { "--from-folder", "vault", "-o", "backup.zip", "--force", "--zstd-level", "0" }, "--zstd-level")]
+	[Arguments(new[] { "--from-folder", "vault", "-o", "a.tar.gz", "--zstd-level", "3" }, "--zstd-level")]
+	[Arguments(new[] { "--from-folder", "vault", "-o", "a.tar.bz2", "--zstd-level", "3" }, "--zstd-level")]
 	[Arguments(new[] { "--from-folder", "vault", "-o", "backup.zip" }, "already exists")]
 	public async Task InvalidInput_PreservesFiles(string[] args, string error)
 	{
@@ -147,14 +182,16 @@ public sealed class ArchiveTests
 	/// <summary>Failed remote reads never publish partial archives.</summary>
 	[Test]
 	[Property("Description", "A mismatching size, changed hash, missing file or unsafe remote path aborts a forced export and preserves the previous archive.")]
-	[Arguments("hash", "SHA-256 mismatch")]
-	[Arguments("size", "Size mismatch")]
-	[Arguments("missing", "404")]
-	[Arguments("traversal", "Unsafe")]
-	public async Task Http_FailureIsAtomic(string failure, string diagnostic)
+	[Arguments("hash", "SHA-256 mismatch", "backup.tar.gz")]
+	[Arguments("size", "Size mismatch", "backup.tar.gz")]
+	[Arguments("missing", "404", "backup.tar.gz")]
+	[Arguments("traversal", "Unsafe", "backup.tar.gz")]
+	[Arguments("hash", "SHA-256 mismatch", "backup.tar.zst")]
+	[Arguments("missing", "404", "backup.tar.zst")]
+	public async Task Http_FailureIsAtomic(string failure, string diagnostic, string output)
 	{
 		await using var cli = new CliWorkspace();
-		cli.WriteText("backup.tar.gz", "original");
+		cli.WriteText(output, "original");
 		await using var server = CreateServer();
 		string path = failure == "traversal" ? "../escape" : "file.bin";
 		string hash = Convert.ToBase64String(SHA256.HashData("old"u8));
@@ -162,10 +199,10 @@ public sealed class ArchiveTests
 		if (failure != "missing") server.MapGet("/file.bin", () => Results.Text("new"));
 		await server.StartAsync(TestContext.Current!.Execution.CancellationToken);
 		var result = await cli.RunAsync("export", "archive", "--from-url", server.Urls.Single() + "/manifest",
-			"--force", "-o", "backup.tar.gz");
+			"--force", "-o", output);
 		await result.AssertFailureAsync(diagnostic);
-		await Assert.That(cli.Files()).IsEquivalentTo(["backup.tar.gz"]);
-		await Assert.That(cli.ReadText("backup.tar.gz")).IsEqualTo("original");
+		await Assert.That(cli.Files()).IsEquivalentTo([output]);
+		await Assert.That(cli.ReadText(output)).IsEqualTo("original");
 	}
 
 	private static WebApplication CreateServer()
