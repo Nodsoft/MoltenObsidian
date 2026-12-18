@@ -1,0 +1,60 @@
+# Export a vault in .NET
+
+Install `Nodsoft.MoltenObsidian.Export.Archive` and your chosen vault provider. Export is read-only and works with any `IVault`. Files retain their original contents, paths and extensions. Extract into a new directory and choose **Open folder as vault** in Obsidian.
+
+```sh
+dotnet package add Nodsoft.MoltenObsidian.Export.Archive
+dotnet package add Nodsoft.MoltenObsidian.Vaults.FileSystem
+```
+
+## Write an archive
+
+```csharp
+using Nodsoft.MoltenObsidian.Export.Archive;
+using Nodsoft.MoltenObsidian.Vaults.FileSystem;
+
+var ignored = FileSystemVault.DefaultIgnoredFolders.Where(name => name != ".obsidian");
+using var vault = FileSystemVault.FromDirectory(
+    new DirectoryInfo("MyVault"), ignored, FileSystemVault.DefaultIgnoredFiles);
+
+await using var output = File.Create("MyVault.zip");
+await vault.ExportArchiveAsync(output);
+```
+
+Keep the archive outside the source folder. The default filesystem provider excludes `.obsidian`. The example above opts into including it, so review plugin data and private settings before sharing the archive. Use `FileSystemVault.FromDirectory(new DirectoryInfo("MyVault"))` for the provider's usual exclusions.
+
+For small vaults, `byte[] bytes = await vault.ExportArchiveBytesAsync();` returns the complete archive in memory. Both methods take an optional format and cancellation token.
+
+| Format | File extension | Content type |
+| --- | --- | --- |
+| `VaultArchiveFormat.Zip` (default) | `.zip` | `application/zip` |
+| `VaultArchiveFormat.TarGZip` | `.tar.gz` | `application/gzip` |
+| `VaultArchiveFormat.TarBZip2` | `.tar.bz2` | `application/x-bzip2` |
+
+## Offer an ASP.NET Core download
+
+Register your `IVault` and configure authentication and authorization first. Limit access to editors who can read the entire vault. Map this endpoint before starting the application.
+
+```csharp
+using Nodsoft.MoltenObsidian.Export.Archive;
+using Nodsoft.MoltenObsidian.Vault;
+
+app.MapGet("/vault/download", (IVault vault, HttpContext context) =>
+    Results.Stream(
+        output => vault.ExportArchiveAsync(output, ct: context.RequestAborted),
+        contentType: "application/zip",
+        fileDownloadName: "Vault.zip"))
+    .RequireAuthorization();
+```
+
+The exporter leaves your stream open. If a read fails or the caller cancels, discard any partial output. To guarantee a complete download before sending headers, export to a temporary file first.
+
+## What the archive contains
+
+The exporter snapshots the provider's file and folder lists, including exposed empty directories. It reads file contents sequentially, so avoid editing the vault while exporting. Entries appear at the root of the archive without an extra enclosing directory. Unsafe paths and names that collide on case-insensitive filesystems cause an error.
+
+Files hidden by the provider are unavailable. A remote manifest describes files only, so empty directories and unlisted settings cannot be reconstructed. The CLI verifies supplied remote sizes and hashes. The library reads the bytes supplied by the provider.
+
+ZIP streams directly. When a remote file cannot seek, a compressed TAR export temporarily stores that file on disk to determine its size. Allow temporary space for the largest such file.
+
+For shell commands, see [[Tool/Vault Archives|Vault archives]].

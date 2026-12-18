@@ -10,6 +10,7 @@ const notes = {
   'Getting Started.md': 'Getting Started',
   'Library/GitHub Wiki Import.md': 'Import a GitHub wiki',
   'Library/Markdown Conversion.md': 'Markdown Conversion',
+  'Library/Vault Archive Export.md': 'Export a vault in .NET',
   'Library/Vaults Providers/Index.md': 'Vault Providers',
   'Library/Vaults Providers/Filesystem.md': 'Filesystem Vault Provider',
   'Library/Vaults Providers/FTP.md': 'FTP / FTPS Vault Provider',
@@ -17,6 +18,7 @@ const notes = {
   'Library/Vaults Providers/InMemory.md': 'In-Memory Vault Provider',
   'Tool/Index.md': 'Molten Obsidian - CLI Tool',
   'Tool/Static Site Generation.md': 'Static Site Generation',
+  'Tool/Vault Archives.md': 'Export a vault from the CLI',
   'Tool/Vault Manifests.md': 'Vault Manifest management',
 };
 
