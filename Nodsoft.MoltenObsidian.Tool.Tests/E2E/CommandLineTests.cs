@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Nodsoft.MoltenObsidian.Tool.Commands.Manifest;
 
 namespace Nodsoft.MoltenObsidian.Tool.Tests.E2E;
@@ -8,6 +9,9 @@ namespace Nodsoft.MoltenObsidian.Tool.Tests.E2E;
 public sealed class CommandLineTests
 {
 	private const string Remote = "http://127.0.0.1:1/moltenobsidian.manifest.json";
+
+	// Spectre underlines command names on GitHub Actions even with NO_COLOR set.
+	private static string PlainHelp(string output) => Regex.Replace(output, @"\x1B\[[0-9;]*m", "");
 
 	/// <summary>The default invocation and both help aliases list every branch.</summary>
 	[Test]
@@ -21,10 +25,11 @@ public sealed class CommandLineTests
 		var result = await cli.RunAsync(option is null ? [] : [option]);
 		await result.AssertSuccessAsync();
 
-		await Assert.That(result.StdOut).Contains("moltenobsidian");
-		await Assert.That(result.StdOut).Contains("--help");
-		await Assert.That(result.StdOut).Contains("--version");
-		var commands = result.StdOut.Split('\n').Select(line => line.TrimStart().Split(' ')[0]).ToArray();
+		string help = PlainHelp(result.StdOut);
+		await Assert.That(help).Contains("moltenobsidian");
+		await Assert.That(help).Contains("--help");
+		await Assert.That(help).Contains("--version");
+		var commands = help.Split('\n').Select(line => line.TrimStart().Split(' ')[0]).ToArray();
 		foreach (string name in new[] { "import", "manifest", "ssg" })
 			await Assert.That(commands).Contains(name);
 	}
@@ -41,10 +46,11 @@ public sealed class CommandLineTests
 		var result = await cli.RunAsync(branch, command, "--help");
 		await result.AssertSuccessAsync();
 
-		await Assert.That(result.StdOut).Contains($"moltenobsidian {branch} {command}");
+		string help = PlainHelp(result.StdOut);
+		await Assert.That(help).Matches($@"(?m)^USAGE:\s+moltenobsidian {branch} {command}(?=\s|$)");
 		foreach (string option in options)
-			await Assert.That(result.StdOut).Contains(option);
-		await Assert.That(result.StdOut).DoesNotContain("--debug");
+			await Assert.That(help).Contains(option);
+		await Assert.That(help).DoesNotContain("--debug");
 		await Assert.That(cli.Files()).IsEmpty();
 	}
 
