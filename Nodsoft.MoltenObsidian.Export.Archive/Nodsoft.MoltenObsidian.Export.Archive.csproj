@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<PackageTags>$(CommonPackageTags), export, archive, zip, tar, gzip, bzip2</PackageTags>
+		<Description>Export an Obsidian vault to a ZIP, gzip-compressed TAR or bzip2-compressed TAR archive.</Description>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Nodsoft.MoltenObsidian\Nodsoft.MoltenObsidian.csproj" />
+		<PackageReference Include="SharpCompress" Version="0.50.12" />
+	</ItemGroup>
+</Project>
