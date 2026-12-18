@@ -1,9 +1,11 @@
 using System.ComponentModel;
+using System.Globalization;
 using JetBrains.Annotations;
 using Nodsoft.MoltenObsidian.Export.Archive;
 using Nodsoft.MoltenObsidian.Tool.Services;
 using Nodsoft.MoltenObsidian.Vault;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
+using SharpCompress.Compressors.ZStandard;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -21,8 +23,11 @@ public sealed class ExportArchiveSettings : CommandSettings
 	[CommandOption("-o|--output <FILE>"), Description("Required archive file outside the source vault.")]
 	public string? Output { get; set; }
 
-	[CommandOption("--format <FORMAT>"), Description("zip, tar.gz or tar.bz2. Defaults to the output suffix or zip.")]
+	[CommandOption("--format <FORMAT>"), Description("zip, tar.gz, tar.bz2 or tar.zst. Defaults to the output suffix or zip.")]
 	public string? Format { get; set; }
+
+	[CommandOption("--zstd-level <LEVEL>"), Description("For tar.zst only, -131072 to 22. Negative levels favor speed. Zero selects the default (3).")]
+	public string? ZstdLevel { get; set; }
 
 	[CommandOption("--exclude-obsidian"), Description("Omit .obsidian settings and plugins, which are included when available.")]
 	public bool ExcludeObsidian { get; set; }
@@ -34,18 +39,38 @@ public sealed class ExportArchiveSettings : CommandSettings
 	internal Uri? ManifestUri { get; private set; }
 	internal FileInfo Destination { get; private set; } = null!;
 	internal VaultArchiveFormat ArchiveFormat { get; private set; }
+	internal int? ParsedZstdLevel { get; private set; }
 
 	private static readonly Dictionary<string, VaultArchiveFormat> Formats = new(StringComparer.OrdinalIgnoreCase)
 	{
 		["zip"] = VaultArchiveFormat.Zip,
 		["tar.gz"] = VaultArchiveFormat.TarGZip,
-		["tar.bz2"] = VaultArchiveFormat.TarBZip2
+		["tar.bz2"] = VaultArchiveFormat.TarBZip2,
+		["tar.zst"] = VaultArchiveFormat.TarZstd
 	};
 
 	public override ValidationResult Validate()
 	{
 		if ((FromFolder is null) == (FromUrl is null))
 			return ValidationResult.Error("Specify exactly one of --from-folder and --from-url.");
+		if (string.IsNullOrWhiteSpace(Output) || Path.GetFileName(Output) is "" or "." or ".." || Directory.Exists(Output))
+			return ValidationResult.Error("Specify an archive file with --output.");
+		string? suffix = Formats.Keys.FirstOrDefault(name => Output.EndsWith("." + name, StringComparison.OrdinalIgnoreCase));
+		if ((suffix is null && Path.HasExtension(Output)) || !Formats.TryGetValue(Format ?? suffix ?? "zip", out var format))
+			return ValidationResult.Error($"Supported archive formats are {string.Join(", ", Formats.Keys)}.");
+		if (suffix is not null && Formats[suffix] != format)
+			return ValidationResult.Error("--format conflicts with the output file extension.");
+		ParsedZstdLevel = null;
+		if (ZstdLevel is not null)
+		{
+			if (format != VaultArchiveFormat.TarZstd)
+				return ValidationResult.Error("--zstd-level requires the tar.zst format.");
+			if (!int.TryParse(ZstdLevel, NumberStyles.Integer, CultureInfo.InvariantCulture, out int level)
+			    || level < Compressor.MinCompressionLevel || level > Compressor.MaxCompressionLevel)
+				return ValidationResult.Error($"--zstd-level must be an integer between {Compressor.MinCompressionLevel} and {Compressor.MaxCompressionLevel}.");
+			ParsedZstdLevel = level;
+		}
+
 		if (FromFolder is not null)
 		{
 			if (!Directory.Exists(FromFolder))
@@ -59,14 +84,6 @@ public sealed class ExportArchiveSettings : CommandSettings
 				return ValidationResult.Error("--from-url must be an absolute HTTP, HTTPS, FTP or FTPS manifest URL.");
 			ManifestUri = uri;
 		}
-
-		if (string.IsNullOrWhiteSpace(Output) || Path.GetFileName(Output) is "" or "." or ".." || Directory.Exists(Output))
-			return ValidationResult.Error("Specify an archive file with --output.");
-		string? suffix = Formats.Keys.FirstOrDefault(name => Output.EndsWith("." + name, StringComparison.OrdinalIgnoreCase));
-		if ((suffix is null && Path.HasExtension(Output)) || !Formats.TryGetValue(Format ?? suffix ?? "zip", out var format))
-			return ValidationResult.Error("Supported archive formats are zip, tar.gz and tar.bz2.");
-		if (suffix is not null && Formats[suffix] != format)
-			return ValidationResult.Error("--format conflicts with the output file extension.");
 
 		ArchiveFormat = format;
 		Destination = new(suffix is null ? Output + "." + (Format ?? "zip").ToLowerInvariant() : Output);
@@ -191,7 +208,10 @@ public sealed class ExportArchiveCommand : AsyncCommand<ExportArchiveSettings>
 			long size;
 			await using (output)
 			{
-				await vault.ExportArchiveAsync(output, settings.ArchiveFormat, ct);
+				if (settings.ParsedZstdLevel is int level)
+					await vault.ExportArchiveAsync(output, settings.ArchiveFormat, level, ct);
+				else
+					await vault.ExportArchiveAsync(output, settings.ArchiveFormat, ct);
 				await output.FlushAsync(ct);
 				size = output.Length;
 			}

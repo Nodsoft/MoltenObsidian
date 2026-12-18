@@ -30,7 +30,7 @@ app.Configure(static config =>
 	{
 		exportConfig.SetDescription("Export an editable vault");
 		exportConfig.AddCommand<ExportArchiveCommand>("archive")
-			.WithDescription("Archive a local or remote vault as ZIP, TAR.GZ or TAR.BZ2.")
+			.WithDescription("Archive a local or remote vault as ZIP, TAR.GZ, TAR.BZ2 or TAR.ZST.")
 			.WithExample("export", "archive", "--from-folder", "./Vault", "-o", "Vault.zip")
 			.WithExample("export", "archive", "--from-url", "https://example.org/", "-o", "V.zip");
 	});

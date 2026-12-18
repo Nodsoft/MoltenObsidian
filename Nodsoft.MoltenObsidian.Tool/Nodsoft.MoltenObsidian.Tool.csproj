@@ -5,8 +5,8 @@
 
 		<PackAsTool>true</PackAsTool>
 		<ToolCommandName>moltenobsidian</ToolCommandName>
-		<Description>Utilitary CLI tool for Molten Obsidian, used for Vault manipulation purposes.</Description>
-		<PackageTags>$(CommonPackageTags), cli, tool, ssg, manifest, github, wiki, import, export, archive</PackageTags>
+		<Description>Manage Obsidian vaults, generate static sites and manifests, import GitHub wikis and export ZIP or compressed TAR archives.</Description>
+		<PackageTags>$(CommonPackageTags), cli, tool, ssg, manifest, github, wiki, import, export, archive, zstandard, zstd</PackageTags>
 
 		<!-- Override: No documentation is needed for a CLI tool. Spectre already does it for us. -->
 		<GenerateDocumentationFile>false</GenerateDocumentationFile>
