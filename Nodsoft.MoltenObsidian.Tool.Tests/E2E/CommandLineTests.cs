@@ -15,7 +15,7 @@ public sealed class CommandLineTests
 
 	/// <summary>The default invocation and both help aliases list every branch.</summary>
 	[Test]
-	[Property("Description", "Running moltenobsidian with no arguments, -h or --help lists import, manifest and ssg alongside the help and version options.")]
+	[Property("Description", "Running moltenobsidian with no arguments, -h or --help lists export, import, manifest and ssg alongside the help and version options.")]
 	[Arguments(null)]
 	[Arguments("-h")]
 	[Arguments("--help")]
@@ -30,13 +30,14 @@ public sealed class CommandLineTests
 		await Assert.That(help).Contains("--help");
 		await Assert.That(help).Contains("--version");
 		var commands = help.Split('\n').Select(line => line.TrimStart().Split(' ')[0]).ToArray();
-		foreach (string name in new[] { "import", "manifest", "ssg" })
+		foreach (string name in new[] { "export", "import", "manifest", "ssg" })
 			await Assert.That(commands).Contains(name);
 	}
 
 	/// <summary>Command help must be available without any inputs and omit the hidden debug switch.</summary>
 	[Test]
 	[Property("Description", "Each command lists its public arguments and options with --help, hides --debug and creates no files.")]
+	[Arguments("export", "archive", new[] { "--from-folder", "--from-url", "--output", "--format", "--exclude-obsidian", "--force" })]
 	[Arguments("import", "ghwiki", new[] { "<LINK>", "[LOCATION]", "--obsidian-links" })]
 	[Arguments("manifest", "generate", new[] { "<VAULT_PATH>", "--output", "--force", "--ignore-folder", "--ignore-file", "--include-page-trees", "--watch" })]
 	[Arguments("ssg", "generate", new[] { "--from-folder", "--from-url", "--output-path", "--ignored-files", "--ignored-folders", "--generate-manifest", "--include-page-trees", "--watch" })]
