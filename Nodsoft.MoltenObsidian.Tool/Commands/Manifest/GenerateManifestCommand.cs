@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using JetBrains.Annotations;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
 using Nodsoft.MoltenObsidian.Manifest;
+using Nodsoft.MoltenObsidian.Tool.Services;
 using Nodsoft.MoltenObsidian.Vault;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -146,40 +147,7 @@ public sealed class GenerateManifestCommand : AsyncCommand<GenerateManifestSetti
 		
 		if (settings.Watch)
 		{
-			await AnsiConsole.Console.Status().StartAsync("Watching vault for changes...", async ctx =>
-			{
-				// Print a status message.
-				ctx.Spinner(Spinner.Known.Dots);
-				ctx.SpinnerStyle(Style.Parse("purple bold"));
-				
-				vault.VaultUpdate += async (_, args) =>
-				{
-					try
-					{
-						if (args.Entity.Path is RemoteVaultManifest.ManifestFileName)
-						{
-							AnsiConsole.MarkupLine(/*lang=md*/"[grey]Manifest update detected. Ignoring...[/]");
-							return;
-						}
-					
-						// Print a status message.
-						AnsiConsole.MarkupLine(/*lang=md*/$"[grey]Vault update detected (Entity name: [/]{args.Entity.Path}[grey], Change type: [/]{args.Type})");
-						AnsiConsole.MarkupLine(/*lang=md*/"[blue]Regenerating manifest...[/]");
-					
-						// Regenerate the manifest.
-						await GenerateAsync(_ => true);
-					}
-					catch (Exception e)
-					{
-						// Print an error message.
-						AnsiConsole.MarkupLine(/*lang=md*/"[red]An error occurred while regenerating the manifest:[/]");
-						AnsiConsole.WriteException(e, ExceptionFormats.ShortenEverything);
-					}
-				};
-				
-				// Watch the vault for changes.
-				await Task.Delay(-1, ct);
-			});
+			await VaultWatcher.WatchAsync(vault, "manifest", () => GenerateAsync(_ => true), ct);
 		}
 		
 		return 0;
@@ -209,6 +177,7 @@ public sealed class GenerateManifestCommand : AsyncCommand<GenerateManifestSetti
 
 		// Write the manifest to disk.
 		await WriteManifestFileAsync(manifestFile, manifest, debugMode, ct);
+		AnsiConsole.MarkupLine(/*lang=md*/$"Wrote manifest to [green link]{manifestFile.FullName}[/].");
 	}
 
 	private static async Task WriteManifestFileAsync(FileInfo file, RemoteVaultManifest manifest, bool debugMode, CancellationToken ct)
@@ -226,7 +195,5 @@ public sealed class GenerateManifestCommand : AsyncCommand<GenerateManifestSetti
 			PropertyNamingPolicy = JsonNamingPolicy.CamelCase, // Use camelCase for property names.
 			DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull // Don't write null values.
 		}, ct);
-
-		AnsiConsole.MarkupLine(/*lang=md*/$"Wrote manifest to [green link]{file.FullName}[/].");
 	}
 }

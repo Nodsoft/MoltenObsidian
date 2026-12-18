@@ -17,16 +17,16 @@ public static class GitHubWikiImporter
     /// <param name="repository">The repository name without the .wiki.git suffix.</param>
     /// <param name="destination">An empty vault.</param>
     /// <param name="useObsidianLinks">Convert simple internal page links to Obsidian wikilinks.</param>
-    /// <param name="cancellationToken">Cancels cloning or stops the import between writes.</param>
+    /// <param name="ct">Cancels cloning or stops the import between writes.</param>
     /// <returns>A map from repository-relative source paths to vault-relative paths.</returns>
     public static Task<IReadOnlyDictionary<string, string>> ImportAsync(
         string owner, string repository, IWritableVault destination,
-        bool useObsidianLinks = false, CancellationToken cancellationToken = default)
+        bool useObsidianLinks = false, CancellationToken ct = default)
     {
         EnsureEmpty(destination);
         return WikiRepository.WithCloneAsync(owner, repository,
-            path => ImportDirectoryAsync(new(path), destination, $"{owner}/{repository}", useObsidianLinks, cancellationToken),
-            cancellationToken);
+            path => ImportDirectoryAsync(new(path), destination, $"{owner}/{repository}", useObsidianLinks, ct),
+            ct);
     }
 
     /// <summary>Imports a local wiki checkout without invoking Git or accessing the network.</summary>

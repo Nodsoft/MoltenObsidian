@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using JetBrains.Annotations;
-using Nodsoft.MoltenObsidian.Manifest;
 using Nodsoft.MoltenObsidian.Tool.Commands.Manifest;
 using Nodsoft.MoltenObsidian.Vault;
 using Spectre.Console;
@@ -144,38 +143,7 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 
 		if (settings.Watch)
 		{
-			await AnsiConsole.Console.Status().StartAsync("Watching vault for changes...", async ctx =>
-			{
-				ctx.Spinner(Spinner.Known.Dots);
-				ctx.SpinnerStyle(Style.Parse("purple bold"));
-
-				// Watch for changes
-				vault.VaultUpdate += async (_, args) =>
-				{
-					try
-					{
-						if (args.Entity.Path is RemoteVaultManifest.ManifestFileName)
-						{
-							AnsiConsole.MarkupLine(/*lang=md*/"[grey]Manifest update detected. Ignoring...[/]");
-							return;
-						}
-					
-						// Print a status message.
-						AnsiConsole.MarkupLine(/*lang=md*/$"[grey]Vault update detected (Entity name: [/]{args.Entity.Path}[grey], Change type: [/]{args.Type})");
-						AnsiConsole.MarkupLine(/*lang=md*/"[blue]Regenerating SSG assets...[/]");
-
-						await GenerateSiteAsync();
-					}
-					catch (Exception e)
-					{
-						// Print an error message.
-						AnsiConsole.MarkupLine(/*lang=md*/"[red]An error occurred while regenerating the manifest:[/]");
-						AnsiConsole.WriteException(e, ExceptionFormats.ShortenEverything);
-					}
-				};
-				
-				await Task.Delay(-1, ct);
-			});
+			await VaultWatcher.WatchAsync(vault, "SSG assets", GenerateSiteAsync, ct);
 		}
 		
 		return 0;
