@@ -22,7 +22,7 @@ This is a Markdown paragraph.
 ");
 
 // Convert to HTML
-string html = markdown.ToHtml()
+string html = markdown.ToHtml();
 
 // Our `html` string then equates to this :
 /*
@@ -30,6 +30,8 @@ string html = markdown.ToHtml()
 	<p>This is a Markdown paragraph.</p>
 */
 ```
+
+To build a table of contents alongside the HTML, use `string html = markdown.ToHtml(out PageTree tree);`. See [[Library/PageTree|PageTree]] for section links and Blazor navigation.
 
 ## Customizing the converter
 MoltenObsidian uses [Markdig](https://github.com/xoofx/markdig/) as its Markdown engine. This allows us to provide downstream developers with great extensibility when it comes to Markdown parsing and rendering. On top of [implementing its own specs](https://github.com/xoofx/markdig/tree/master/src/Markdig.Tests/Specs) (some of which aren't implemented within Obsidian), it allows us to provide the appropriate extensions for any Obsidian-specific syntax, such as [Internal Links](https://help.obsidian.md/Linking+notes+and+files/Internal+links) and [Tags](https://help.obsidian.md/Editing+and+formatting/Tags).

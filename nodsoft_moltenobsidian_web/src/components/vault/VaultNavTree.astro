@@ -4,18 +4,33 @@ import NavLink from '../NavLink.astro';
 
 interface Props {
   tree: Folder;
+  id?: string;
 }
 
-const { tree } = Astro.props;
+const { tree, id = 'vault-root' } = Astro.props;
 ---
 
 <div class="nav-category" role="group" aria-label={tree.name || 'root'}>
-  {tree.name && (tree.href
-    ? <NavLink href={tree.href} class="vault-folder-title">{tree.name}</NavLink>
-    : <span class="vault-folder-title">{tree.name}</span>
+  {tree.name && (
+    <div class="vault-folder">
+      {tree.href && <NavLink href={tree.href} class="vault-folder-title">{tree.name}</NavLink>}
+      {tree.children.length > 0 && (
+        <button type="button" class="folder-toggle" aria-label={`Toggle ${tree.name}`}
+                aria-controls={id} aria-expanded="true">
+          {!tree.href && <span class="vault-folder-title">{tree.name}</span>}
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      )}
+    </div>
   )}
-  {tree.children.map(child => 'children' in child
-    ? <Astro.self tree={child} />
-    : <NavLink href={child.href} class="vault-item-title">{child.name}</NavLink>
+  {tree.children.length > 0 && (
+    <div class="vault-children" id={id}>
+      {tree.children.map((child, index) => 'children' in child
+        ? <Astro.self tree={child} id={`${id}-${index}`} />
+        : <NavLink href={child.href} class="vault-item-title">{child.name}</NavLink>
+      )}
+    </div>
   )}
 </div>

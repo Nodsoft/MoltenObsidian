@@ -10,6 +10,7 @@ const notes = {
   'Getting Started.md': 'Getting Started',
   'Library/GitHub Wiki Import.md': 'Import a GitHub wiki',
   'Library/Markdown Conversion.md': 'Markdown Conversion',
+  'Library/PageTree.md': 'PageTree',
   'Library/Vault Archive Export.md': 'Export a vault in .NET',
   'Library/Vaults Providers/Index.md': 'Vault Providers',
   'Library/Vaults Providers/Filesystem.md': 'Filesystem Vault Provider',
@@ -108,6 +109,66 @@ test('each CLI guide has a parameter table that fits on mobile', async ({ page }
       expect(await table.evaluate(el => el.scrollWidth <= el.closest('article').clientWidth)).toBe(true);
     });
   }
+});
+
+for (const [layout, width] of [['desktop', 1280], ['mobile', 390]]) {
+  test(`overflowing ${layout} navigation scrolls between the brand and footer`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto('/');
+    if (layout === 'mobile') await page.getByRole('button', { name: 'Toggle navigation' }).click();
+
+    const nav = page.locator('#vault-nav');
+    const brand = page.locator('.navbar-brand');
+    const footer = page.locator('#sidebar footer');
+    await expect(footer).toBeInViewport({ ratio: 0.99 });
+    const brandBox = await brand.boundingBox();
+    const footerBox = await footer.boundingBox();
+
+    await nav.hover();
+    await page.mouse.wheel(0, await nav.evaluate(el => el.scrollHeight));
+    await expect.poll(() => nav.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect(nav.getByRole('link').last()).toBeInViewport({ ratio: 0.99 });
+    expect(await brand.boundingBox()).toEqual(brandBox);
+    expect(await footer.boundingBox()).toEqual(footerBox);
+  });
+}
+
+test('sidebar folders toggle independently and keep their index links usable', async ({ page }) => {
+  await page.goto('/');
+  const nav = page.locator('#vault-nav');
+  const library = nav.getByRole('button', { name: /Library/ });
+  const providers = nav.getByRole('button', { name: /Vaults Providers/ });
+  const index = nav.getByRole('link', { name: 'Vaults Providers' });
+  const http = nav.getByRole('link', { name: 'HTTP' });
+  const manifests = nav.getByRole('link', { name: 'Vault Manifests' });
+
+  await providers.press('Enter');
+  await expect(providers).toHaveAttribute('aria-expanded', 'false');
+  await expect(http).toBeHidden();
+  await expect(index).toBeVisible();
+  await library.click();
+  await expect(index).toBeHidden();
+  await expect(manifests).toBeVisible();
+  await library.click();
+  await expect(providers).toHaveAttribute('aria-expanded', 'false');
+  await providers.press('Space');
+  await expect(providers).toHaveAttribute('aria-expanded', 'true');
+  await expect(http).toBeVisible();
+
+  await index.click();
+  await expect(index).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('button', { name: /Tool/ }).click();
+  await expect(manifests).toBeHidden();
+  await expect(http).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Tool', exact: true })).toBeVisible();
+
+  // Navigating through the article reopens only the branch containing the new page.
+  await library.click();
+  await page.locator('article').getByRole('link', { name: 'HTTP', exact: true }).click();
+  await expect(http).toHaveAttribute('aria-current', 'page');
+  await expect(http).toBeInViewport();
+  await expect(library).toHaveAttribute('aria-expanded', 'true');
+  await expect(manifests).toBeHidden();
 });
 
 test('desktop navigation works at the sidebar breakpoint and marks index aliases', async ({ page }) => {

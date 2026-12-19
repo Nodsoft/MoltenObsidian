@@ -45,12 +45,32 @@ import { vaultTree } from "../vault-utils";
 </nav>
 
 <script>
-	// ClientRouter replaces the sidebar on each navigation.
-	document.addEventListener('click', event => {
-		const button = event.target instanceof Element && event.target.closest('.sidebar-toggler');
-		if (!button) return;
+	// ClientRouter replaces the sidebar. Keep folded branches unless they contain the new page.
+	const folded = new Set<string>();
+	document.addEventListener('astro:page-load', () => {
+		const sidebar = document.getElementById('sidebar')!;
+		const menu = sidebar.querySelector<HTMLButtonElement>('.sidebar-toggler')!;
+		const current = sidebar.querySelector('[aria-current="page"]');
 
-		const collapsed = button.closest('#sidebar')!.classList.toggle('collapsed');
-		button.setAttribute('aria-expanded', String(!collapsed));
+		for (const button of sidebar.querySelectorAll<HTMLButtonElement>('.folder-toggle')) {
+			const items = document.getElementById(button.getAttribute('aria-controls')!)!;
+			const setExpanded = (expanded: boolean) => {
+				button.setAttribute('aria-expanded', String(expanded));
+				items.hidden = !expanded;
+				if (expanded) folded.delete(items.id);
+				else folded.add(items.id);
+			};
+
+			setExpanded(!folded.has(items.id) || items.contains(current));
+			button.addEventListener('click', () => setExpanded(items.hidden));
+		}
+
+		const revealCurrent = () => current?.scrollIntoView({ block: 'nearest' });
+		revealCurrent();
+		menu.addEventListener('click', () => {
+			const collapsed = sidebar.classList.toggle('collapsed');
+			menu.setAttribute('aria-expanded', String(!collapsed));
+			if (!collapsed) revealCurrent();
+		});
 	});
 </script>

@@ -44,12 +44,7 @@ The keys in `pageTrees` match the paths in `files`. For example, `pageTrees["Doc
 
 Each heading includes its original `level`, plain-text `title`, and inline Markdown `displayTitle`. When present, `id` matches the HTML heading's ID without the leading `#`.
 
-In .NET, the generator returns a `PageTree` for each note. You can also use its `Headings` property to access all headings in document order.
-
-```csharp
-RemoteVaultManifest manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, includePageTrees: true);
-PageTree guide = manifest.PageTrees!["Docs/Guide.md"];
-```
+See [[Library/PageTree#Preview notes from a manifest|PageTree in .NET]] to generate and read these outlines in your application.
 
 ### Ignored Files / Folders
 
