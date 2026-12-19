@@ -37,23 +37,19 @@ public static class StaticSiteGenerator
     /// </summary>
     public static async ValueTask<List<InfoDataPair>> CreateOutputFilesAsync(string outputDir, KeyValuePair<string, IVaultFile> inputFile, CancellationToken ct = default)
     {
-        // hack same directory seperator on all OS's
-        inputFile = new(inputFile.Key.Replace('/', Path.DirectorySeparatorChar), inputFile.Value);
-        // save extension for later
-        string extension = Path.GetExtension(inputFile.Key);
-        // outputDir + new file name, without extension for easy processing
-        string path = Path.Combine(outputDir, inputFile.Key[..^extension.Length]);
+        // Keep the entire filename under the output directory, even when the name is just an extension.
+        string path = Path.Combine(outputDir, inputFile.Key.Replace('/', Path.DirectorySeparatorChar));
 
         if (inputFile.Value is IVaultNote note)
         {
             ObsidianText text = await note.ReadDocumentAsync(ct);
-            InfoDataPair html = new(new($"{path}.html"), Encoding.UTF8.GetBytes(text.ToHtml()));
+            InfoDataPair html = new(new(Path.ChangeExtension(path, ".html")), Encoding.UTF8.GetBytes(text.ToHtml()));
             return text.Frontmatter is { Count: not 0 }
-                ? [new(new($"{path}.yaml"), Encoding.UTF8.GetBytes(YamlSerializer.Serialize(text.Frontmatter))), html]
+                ? [new(new(Path.ChangeExtension(path, ".yaml")), Encoding.UTF8.GetBytes(YamlSerializer.Serialize(text.Frontmatter))), html]
                 : [html];
         }
         
         // Otherwise it's a file. Save it.
-        return [new(new($"{path}{extension}"), await inputFile.Value.ReadBytesAsync(ct))];
+        return [new(new(path), await inputFile.Value.ReadBytesAsync(ct))];
     }
 }

@@ -7,6 +7,7 @@
     "../Directory.Build.props",
     ":/Nodsoft.MoltenObsidian/*",
     ":/Nodsoft.MoltenObsidian.Export.Archive/*",
+    ":/Vaults/Nodsoft.MoltenObsidian.Vaults.FileSystem/",
     ":/Vaults/Nodsoft.MoltenObsidian.Vaults.Http/",
     ":/Vaults/Nodsoft.MoltenObsidian.Vaults.Ftp/",
     ":/Nodsoft.MoltenObsidian.Import.GitHubWiki/*",

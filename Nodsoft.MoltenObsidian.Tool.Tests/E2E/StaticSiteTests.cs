@@ -36,6 +36,27 @@ public sealed class StaticSiteTests
 		await Assert.That(cli.ReadText("My Vault/Docs/First steps.md")).IsEqualTo(guide);
 	}
 
+	/// <summary>Combining an empty filename stem with a destination must not replace its sibling files.</summary>
+	[Test]
+	[Property("Description", "Root files with only an extension stay inside the site directory when copied or converted to HTML.")]
+	public async Task FromFolder_ExtensionOnlyNamesStayInsideOutput()
+	{
+		await using var cli = new CliWorkspace();
+		cli.CreateDirectory("site");
+		cli.WriteText("vault/.env", "sample");
+		cli.WriteText("vault/.md", "Welcome");
+		cli.WriteText("site.env", "existing");
+		cli.WriteText("site.html", "existing");
+
+		var result = await cli.RunAsync("ssg", "generate", "--from-folder", "vault", "-o", "site");
+
+		await result.AssertSuccessAsync();
+		await Assert.That(cli.ReadText("site.env")).IsEqualTo("existing");
+		await Assert.That(cli.ReadText("site.html")).IsEqualTo("existing");
+		await Assert.That(cli.ReadText("site/.env")).IsEqualTo("sample");
+		await Assert.That(cli.ReadText("site/.html").TrimEnd()).IsEqualTo("<p>Welcome</p>");
+	}
+
 	/// <summary>Without an output argument the working directory receives both the site and manifest.</summary>
 	[Test]
 	[Property("Description", "With --generate-manifest and no output path, the CLI writes HTML and a manifest without page trees to the working directory.")]
@@ -63,6 +84,7 @@ public sealed class StaticSiteTests
 		await using var cli = new CliWorkspace();
 		cli.CreateDirectory("site");
 		cli.WriteText("vault/Private/Note.md", "# Secret");
+		cli.WriteText(OperatingSystem.IsWindows() ? "vault/Journal/14-00.md" : "vault/Journal/14:00.md", "# Private journal");
 		cli.WriteText("vault/Docs/Drafts/Note.md", "# Draft");
 		cli.WriteText("vault/Docs/Skip.md", "# Skip");
 		cli.WriteText("vault/data.txt", "Skip");
@@ -70,7 +92,7 @@ public sealed class StaticSiteTests
 		cli.WriteText("vault/Docs/data.txt", "Keep");
 
 		var result = await cli.RunAsync("ssg", "generate", "--from-folder", "vault", "--output-path", "site",
-			"--ignored-folders", "Private", "--ignored-folders", "Docs/Drafts",
+			"--ignored-folders", "Private", "--ignored-folders", "Docs/Drafts", "--ignored-folders", "Journal",
 			"--ignored-files", "Docs/Skip.md", "--ignored-files", "data.txt",
 			"--generate-manifest", "--include-page-trees");
 
@@ -118,6 +140,72 @@ public sealed class StaticSiteTests
 		await Assert.That(cli.Files("site")).IsEquivalentTo(["Docs/Remote note.html", "file.bin"]);
 		await Assert.That(cli.ReadText("site/Docs/Remote note.html").TrimEnd()).IsEqualTo("<p>A <strong>remote</strong> note.</p>");
 		await Assert.That(File.ReadAllBytes(cli.PathTo("site/file.bin")).SequenceEqual(image)).IsTrue();
+	}
+
+	/// <summary>Apply exclusions before checking whether the destination can represent a colon.</summary>
+	[Test]
+	[Property("Description", "HTTP notes containing a colon render on POSIX, fail before any file downloads on Windows, and can be ignored by file or folder on either platform.")]
+	[Arguments(null, null)]
+	[Arguments("--ignored-files", "Journal/14:00.md")]
+	[Arguments("--ignored-folders", "Journal")]
+	public async Task FromUrl_ColonInNoteNameRespectsOutputPlatform(string? option, string? value)
+	{
+		await using var cli = new CliWorkspace();
+		cli.CreateDirectory("site");
+		await using var app = CreateServer();
+		const string journal = "Journal/14:00.md";
+		app.MapGet("/vault/index.json", () => Results.Json(new { files = new[] { new { path = "Home.md" }, new { path = journal } } }));
+		int reads = 0;
+		app.MapGet("/vault/{**path}", (string path) =>
+		{
+			Interlocked.Increment(ref reads);
+			return path is "Home.md" or journal ? Results.Text("Original") : Results.NotFound();
+		});
+		await app.StartAsync(TestContext.Current!.Execution.CancellationToken);
+
+		string[] exclusions = option is null ? [] : [option, value!];
+		var result = await cli.RunAsync(["ssg", "generate", "--from-url", app.Urls.Single() + "/vault/index.json",
+			"-o", "site", .. exclusions]);
+		if (option is null && OperatingSystem.IsWindows())
+		{
+			await result.AssertFailureAsync("Unsafe");
+			await Assert.That(reads).IsEqualTo(0);
+			await Assert.That(cli.Files()).IsEmpty();
+			return;
+		}
+
+		await result.AssertSuccessAsync();
+		await Assert.That(reads).IsEqualTo(option is null ? 2 : 1);
+		await Assert.That(cli.ReadText("site/Home.html").TrimEnd()).IsEqualTo("<p>Original</p>");
+		if (option is not null)
+			await Assert.That(cli.Files("site")).IsEquivalentTo(["Home.html"]);
+		else
+			await Assert.That(cli.ReadText("site/Journal/14:00.html").TrimEnd()).IsEqualTo("<p>Original</p>");
+	}
+
+	/// <summary>Reject paths which can reset the destination or leave the vault directory.</summary>
+	[Test]
+	[Property("Description", "The manifest rejects absolute paths, drive designators, backslashes and traversal segments before requesting files or creating output.")]
+	[Arguments("/rooted.md")]
+	[Arguments("C:/absolute.md")]
+	[Arguments("d:relative.md")]
+	[Arguments("Docs/C:/reset.md")]
+	[Arguments("Docs/../outside.md")]
+	[Arguments("Docs\\outside.md")]
+	public async Task FromUrl_RejectsUnsafeManifestPaths(string path)
+	{
+		await using var cli = new CliWorkspace();
+		cli.CreateDirectory("site");
+		await using var app = CreateServer();
+		app.MapGet("/vault/index.json", () => Results.Json(new { files = new[] { new { path } } }));
+		int reads = 0;
+		app.MapGet("/{**path}", () => { Interlocked.Increment(ref reads); return Results.NotFound(); });
+		await app.StartAsync(TestContext.Current!.Execution.CancellationToken);
+
+		var result = await cli.RunAsync("ssg", "generate", "--from-url", app.Urls.Single() + "/vault/index.json", "-o", "site");
+		await result.AssertFailureAsync("Unsafe");
+		await Assert.That(reads).IsEqualTo(0);
+		await Assert.That(cli.Files()).IsEmpty();
 	}
 
 	/// <summary>A failed manifest download must report an error and leave the destination untouched.</summary>

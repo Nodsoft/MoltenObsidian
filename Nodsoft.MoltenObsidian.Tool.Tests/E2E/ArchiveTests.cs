@@ -209,6 +209,51 @@ public sealed class ArchiveTests
 		await Assert.That(Encoding.UTF8.GetString(Read(zip, ".obsidian/app.json"))).IsEqualTo("{}");
 	}
 
+	/// <summary>Invariant globalization can disable Unicode normalization even when Normalize succeeds.</summary>
+	[Test]
+	[Property("Description", "With invariant globalization, ASCII archives still work and the CLI refuses Unicode collisions before fetching either file.")]
+	public async Task InvariantGlobalization_RejectsUnicodeConflicts()
+	{
+		await using var cli = new CliWorkspace();
+		cli.WriteText("source/Note.md", "ASCII");
+		var local = cli.Tool("export", "archive", "--from-folder", "source", "-o", "local.zip");
+		local.Environment["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1";
+		await (await cli.RunAsync(local)).AssertSuccessAsync();
+
+		await using var server = CreateServer();
+		server.MapGet("/manifest", () => Results.Json(new
+		{
+			files = new[] { new { path = "Caf\u00e9.md" }, new { path = "Cafe\u0301.md" } }
+		}));
+		int reads = 0;
+		server.MapGet("/{name}", () => { Interlocked.Increment(ref reads); return Results.Text("Original"); });
+		await server.StartAsync(TestContext.Current!.Execution.CancellationToken);
+		var remote = cli.Tool("export", "archive", "--from-url", server.Urls.Single() + "/manifest", "-o", "remote.zip");
+		remote.Environment["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1";
+		var result = await cli.RunAsync(remote);
+		await result.AssertFailureAsync("archive path");
+		await Assert.That(reads).IsEqualTo(0);
+		await Assert.That(cli.Files()).IsEquivalentTo(["source/Note.md", "local.zip"]);
+	}
+
+	/// <summary>Portable archive names have stricter requirements than POSIX site output.</summary>
+	[Test]
+	[Property("Description", "Archive preflight rejects a colon in a remote note name on every platform without downloading any files.")]
+	public async Task Http_RejectsColonBeforeDownload()
+	{
+		await using var cli = new CliWorkspace();
+		await using var server = CreateServer();
+		server.MapGet("/manifest", () => Results.Json(new { files = new[] { new { path = "Journal/14:00.md" } } }));
+		int reads = 0;
+		server.MapGet("/Journal/{name}", () => { Interlocked.Increment(ref reads); return Results.Text("Original"); });
+		await server.StartAsync(TestContext.Current!.Execution.CancellationToken);
+
+		var result = await cli.RunAsync("export", "archive", "--from-url", server.Urls.Single() + "/manifest", "-o", "out.zip");
+		await result.AssertFailureAsync("Unsafe archive path");
+		await Assert.That(reads).IsEqualTo(0);
+		await Assert.That(cli.Files()).IsEmpty();
+	}
+
 	/// <summary>Failed remote reads never publish partial archives.</summary>
 	[Test]
 	[Property("Description", "A mismatching size, changed hash, missing file or unsafe remote path aborts a forced export and preserves the previous archive.")]

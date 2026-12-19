@@ -131,10 +131,12 @@ internal sealed class VaultSource(IVault vault, IDisposable owner, RemoteVaultMa
 		List<ManifestFile> selected = [];
 		foreach (var file in manifest.Files)
 		{
-			if (string.IsNullOrEmpty(file.Path) || file.Path.IndexOfAny(['\\', ':']) >= 0 || file.Path.Any(char.IsControl))
+			if (string.IsNullOrEmpty(file.Path) || file.Path.Contains('\\') || file.Path.Any(char.IsControl))
 				throw new InvalidDataException("Unsafe file path in vault manifest.");
 			string[] parts = file.Path.Split('/');
-			if (parts.Any(part => part is "" or "." or ".."))
+			// Reject drive designators on every platform. Other colons can be ordinary POSIX filenames.
+			if (parts.Any(part => part is "" or "." or ".." ||
+			                      (part.Length >= 2 && char.IsAsciiLetter(part[0]) && part[1] == ':')))
 				throw new InvalidDataException("Unsafe file path in vault manifest.");
 			if (excludeObsidian && parts.Contains(".obsidian", StringComparer.OrdinalIgnoreCase)) continue;
 			selected.Add(file);

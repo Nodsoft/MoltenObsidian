@@ -179,7 +179,8 @@ public sealed class ExportArchiveCommand : AsyncCommand<ExportArchiveSettings>
 		RejectLinks(root);
 		var ignored = FileSystemVault.DefaultIgnoredFolders.ToHashSet(StringComparer.OrdinalIgnoreCase);
 		if (!excludeObsidian) ignored.Remove(".obsidian");
-		var vault = FileSystemVault.FromDirectory(root, ignored, FileSystemVault.DefaultIgnoredFiles.ToHashSet(StringComparer.OrdinalIgnoreCase));
+		var vault = FileSystemVault.FromDirectory(root, ignored,
+			FileSystemVault.DefaultIgnoredFiles.ToHashSet(StringComparer.OrdinalIgnoreCase), watchForChanges: false);
 		return new(vault, vault);
 
 		void RejectLinks(FileSystemInfo item)
