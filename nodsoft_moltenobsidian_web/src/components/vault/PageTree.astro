@@ -1,0 +1,126 @@
+---
+import type { PageTree } from 'moltenobsidian-ssg-client/vault-manifest';
+import PageTreeBranch from './PageTreeBranch.astro';
+
+interface Props {
+  tree?: PageTree;
+}
+
+const { tree } = Astro.props;
+---
+
+{tree && tree.roots.length > 0 && (
+  <aside class="page-tree">
+    <details open>
+      <summary>On this page</summary>
+      <nav aria-label="On this page">
+        <PageTreeBranch headings={tree.roots} />
+      </nav>
+    </details>
+  </aside>
+)}
+
+<script>
+  document.addEventListener('astro:page-load', () => {
+    const main = document.querySelector('main');
+    const outline = main?.querySelector<HTMLElement>('.page-tree');
+    const article = main?.querySelector('article');
+    if (!main || !outline || !article) return;
+
+    const sections = Array.from(outline.querySelectorAll('a')).flatMap(link => {
+      const heading = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+      return heading && article.contains(heading) ? [{ link, heading }] : [];
+    });
+    if (!sections.length) return;
+
+    let active: HTMLAnchorElement | undefined;
+    let fragment = location.hash;
+    let frame = 0;
+
+    const update = () => {
+      frame = 0;
+      // The fixed mobile header is already accounted for by main's scroll padding.
+      const padding = parseFloat(getComputedStyle(main).scrollPaddingTop) || 0;
+      const top = main.getBoundingClientRect().top + padding;
+      const remaining = main.scrollHeight - main.clientHeight - main.scrollTop;
+      let section = sections[0];
+      if (remaining <= 1) {
+        // Several short sections can share the same final scroll position.
+        const target = sections.find(({ link, heading }) =>
+          link.hash === fragment && heading.getBoundingClientRect().top >= top - 1);
+        section = target ?? (main.scrollTop > 0 ? sections[sections.length - 1] : sections[0]);
+      } else {
+        fragment = '';
+        // Move the reading line toward the middle as the last few headings run out of room to scroll.
+        const readingLine = top + Math.max(64, (main.clientHeight - padding) / 2 - remaining);
+        for (const candidate of sections) {
+          const y = candidate.heading.getBoundingClientRect().top;
+          if (y > readingLine) break;
+          section = candidate;
+          if (y >= top - 1) break;
+        }
+      }
+
+      if (active === section.link) return;
+      active?.removeAttribute('aria-current');
+      active = section.link;
+      active.setAttribute('aria-current', 'location');
+    };
+
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const onFragment = () => {
+      fragment = location.hash;
+      schedule();
+    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    main.addEventListener('scroll', schedule, { passive: true, signal });
+    window.addEventListener('popstate', onFragment, { signal });
+    window.addEventListener('hashchange', onFragment, { signal });
+    const resize = new ResizeObserver(schedule);
+    resize.observe(main);
+    resize.observe(article);
+    resize.observe(outline);
+    schedule();
+
+    document.addEventListener('astro:before-swap', () => {
+      listeners.abort();
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+    }, { once: true });
+  });
+</script>
+
+<style>
+  .page-tree {
+    margin-top: 4rem;
+    padding: 1rem;
+    border: 1px solid rgb(224 204 250 / 15%);
+    border-radius: 0.5rem;
+    background: rgb(224 204 250 / 3%);
+    font-size: 0.875rem;
+  }
+
+  summary {
+    color: #e0ccfa;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  nav {
+    margin-top: 0.75rem;
+  }
+
+  @media (min-width: 1200px) {
+    .page-tree {
+      grid-column: 2;
+      grid-row: 1;
+      position: sticky;
+      top: 1rem;
+      max-height: calc(100dvh - 4rem);
+      overflow-y: auto;
+    }
+  }
+</style>

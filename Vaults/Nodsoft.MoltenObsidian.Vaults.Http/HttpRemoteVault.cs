@@ -53,6 +53,7 @@ public sealed class HttpRemoteVault : IVault
 		// Instantiate the vault.
 		HttpRemoteVault vault = new()
 		{
+			Name = manifest.Name,
 			Manifest = manifest,
 			HttpClient = client,
 		};
@@ -85,9 +86,9 @@ public sealed class HttpRemoteVault : IVault
 			((HttpRemoteFolder)currentFolder).AddFile(file);
 			vault._files.Add(manifestFile.Path, file);
 
-			if (file.Path.EndsWith(".md"))
+			if (file is IVaultNote note)
 			{
-				vault._notes.Add(file.Path, (IVaultNote) file);
+				vault._notes.Add(file.Path, note);
 			}
 		}
 

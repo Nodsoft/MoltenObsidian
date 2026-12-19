@@ -5,12 +5,16 @@
 
 		<PackAsTool>true</PackAsTool>
 		<ToolCommandName>moltenobsidian</ToolCommandName>
-		<Description>Utilitary CLI tool for Molten Obsidian, used for Vault manipulation purposes.</Description>
-		<PackageTags>$(CommonPackageTags), cli, tool, ssg, manifest</PackageTags>
+		<Description>Manage Obsidian vaults, generate static sites and manifests, import GitHub wikis and export ZIP or compressed TAR archives.</Description>
+		<PackageTags>$(CommonPackageTags), cli, tool, ssg, manifest, github, wiki, import, export, archive, zstandard, zstd</PackageTags>
 
 		<!-- Override: No documentation is needed for a CLI tool. Spectre already does it for us. -->
 		<GenerateDocumentationFile>false</GenerateDocumentationFile>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="Nodsoft.MoltenObsidian.Tool.Tests" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="Spectre.Console.Cli" Version="0.57.2" />
@@ -18,6 +22,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\Nodsoft.MoltenObsidian.Export.Archive\Nodsoft.MoltenObsidian.Export.Archive.csproj" />
+		<ProjectReference Include="..\Nodsoft.MoltenObsidian.Import.GitHubWiki\Nodsoft.MoltenObsidian.Import.GitHubWiki.csproj" />
 		<ProjectReference Include="..\Nodsoft.MoltenObsidian.Manifest\Nodsoft.MoltenObsidian.Manifest.csproj" />
 		<ProjectReference Include="..\Vaults\Nodsoft.MoltenObsidian.Vaults.FileSystem\Nodsoft.MoltenObsidian.Vaults.FileSystem.csproj" />
 		<ProjectReference Include="..\Vaults\Nodsoft.MoltenObsidian.Vaults.Ftp\Nodsoft.MoltenObsidian.Vaults.Ftp.csproj" />

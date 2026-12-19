@@ -1,15 +1,9 @@
-﻿using FluentFTP;
-using Nodsoft.MoltenObsidian.Tool.Commands.SSG;
-using System.Net.Http.Json;
+﻿using Nodsoft.MoltenObsidian.Tool.Commands.SSG;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using System.Text;
 using YamlDotNet.Serialization;
 using Nodsoft.MoltenObsidian.Vault;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
-using Nodsoft.MoltenObsidian.Manifest;
-using Nodsoft.MoltenObsidian.Vaults.Http;
-using Nodsoft.MoltenObsidian.Vaults.Ftp;
 using System.Diagnostics.Contracts;
 
 namespace Nodsoft.MoltenObsidian.Tool.Services;
@@ -20,28 +14,20 @@ public static class StaticSiteGenerator
         .WithNewLine(Environment.NewLine)
         .Build();
 
-    /// <summary>
-    /// Decide which Type of vault to create
-    /// </summary>
-    /// <param name="settings"><see cref="GenerateStaticSiteCommandSettings"/></param>
-    /// <returns><see cref="IVault"/></returns>
-    /// <exception cref="Exception"></exception>
-    public static async ValueTask<IVault> CreateReadVaultAsync(GenerateStaticSiteCommandSettings settings) => settings switch
+    internal static async Task<VaultSource> CreateReadVaultAsync(GenerateStaticSiteCommandSettings settings, CancellationToken ct)
     {
-        // Remote Vaults
-        { RemoteManifestUri: { Scheme: "ftp" or "ftps" } manifestUri } => await ConstructFtpVaultAsync(manifestUri),
-        { RemoteManifestUri: { Scheme: "http" or "https" } manifestUri } => await ConstructHttpVaultAsync(manifestUri),
+        if (settings.RemoteManifestUri is { } uri)
+            return await VaultSource.OpenRemoteAsync(uri, excludeObsidian: false, ct);
+        if (settings.LocalVaultPath is not { Exists: true } path)
+            throw new ArgumentException("Failed to create vault. Specify --from-url or --from-folder.", nameof(settings));
 
-        // Local Vaults
-        { LocalVaultPath: { Exists: true } vaultPath } => FileSystemVault.FromDirectory(vaultPath),
-
-        // Invalid
-        _ => throw new ArgumentException($"Failed to create vault, both {nameof(settings.RemoteManifestUri)} and {nameof(settings.LocalVaultPath)} are null.", nameof(settings))
-    };
+        var vault = FileSystemVault.FromDirectory(path);
+        return new(vault, vault);
+    }
 
     [Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsIgnored(string path, IEnumerable<string> ignoredFolders, IEnumerable<string> ignoredFiles)
-        => ignoredFiles.Contains(path) || ignoredFolders.Contains(path);
+        => ignoredFiles.Contains(path) || ignoredFolders.Any(folder => path.StartsWith(folder + "/", StringComparison.Ordinal));
 
     /// <summary>
     /// Creates the output file, if a <see cref="IVaultNote"></see> is encountered convert to html.
@@ -51,62 +37,19 @@ public static class StaticSiteGenerator
     /// </summary>
     public static async ValueTask<List<InfoDataPair>> CreateOutputFilesAsync(string outputDir, KeyValuePair<string, IVaultFile> inputFile, CancellationToken ct = default)
     {
-        // hack same directory seperator on all OS's
-        inputFile = new(inputFile.Key.Replace('/', Path.DirectorySeparatorChar), inputFile.Value);
-        // save extension for later
-        string extension = Path.GetExtension(inputFile.Key);
-        // outputDir + new file name, without extension for easy processing
-        string path = Path.Combine(outputDir, inputFile.Key[..^extension.Length]);
+        // Keep the entire filename under the output directory, even when the name is just an extension.
+        string path = Path.Combine(outputDir, inputFile.Key.Replace('/', Path.DirectorySeparatorChar));
 
-        if (inputFile.Value is IVaultNote note && await note.ReadDocumentAsync() is var text)
+        if (inputFile.Value is IVaultNote note)
         {
-            // It's a note. Convert to html and save frontmatter if any.
+            ObsidianText text = await note.ReadDocumentAsync(ct);
+            InfoDataPair html = new(new(Path.ChangeExtension(path, ".html")), Encoding.UTF8.GetBytes(text.ToHtml()));
             return text.Frontmatter is { Count: not 0 }
-                ? [
-                    new(new($"{path}.yaml"), Encoding.ASCII.GetBytes(YamlSerializer.Serialize(text.Frontmatter))),
-                    // html
-                    new(new($"{path}.html"), Encoding.ASCII.GetBytes(text.ToHtml()))
-                ]
-                : [new(new($"{path}.html"), Encoding.ASCII.GetBytes(text.ToHtml()))];
+                ? [new(new(Path.ChangeExtension(path, ".yaml")), Encoding.UTF8.GetBytes(YamlSerializer.Serialize(text.Frontmatter))), html]
+                : [html];
         }
         
         // Otherwise it's a file. Save it.
-        return [new(new($"{path}{extension}"), await inputFile.Value.ReadBytesAsync())];
-    }
-
-    /// <summary>
-    /// creates a vault from http url <see cref="HttpRemoteVault" />.
-    /// </summary>
-    private static async ValueTask<IVault> ConstructHttpVaultAsync(Uri uri, CancellationToken ct = default)
-    {
-        if (!uri.IsFile)
-        {
-            uri = new(uri, RemoteVaultManifest.ManifestFileName);
-        }
-
-        HttpClient client = new() { BaseAddress = uri };
-        
-        RemoteVaultManifest manifest = await client.GetFromJsonAsync<RemoteVaultManifest>(RemoteVaultManifest.ManifestFileName, ct)
-			?? throw new InvalidOperationException("Failed to retrieve the vault manifest from the server.");
-
-		return HttpRemoteVault.FromManifest(manifest, client);
-    }
-
-    /// <summary>
-    /// creates a vault from ftp url <see cref="FtpRemoteVault" />.
-    /// </summary>
-    private static async ValueTask<IVault> ConstructFtpVaultAsync(Uri uri, CancellationToken ct = default)
-    {
-        // extracts user and pass from ftp url
-        (string user, string pass) = uri.UserInfo.Split(':') is { } info ? info.Length is 2 ? (info[0], info[1]) : (info[0], "") : ("", "");
-
-        // download manifest and use it to construct the ftpremotevault
-        AsyncFtpClient client = new(uri.Host, user, pass, 21);
-
-        await client.EnsureConnected();
-        byte[] bytes = await client.DownloadBytes(RemoteVaultManifest.ManifestFileName, ct);
-        RemoteVaultManifest? manifest = JsonSerializer.Deserialize<RemoteVaultManifest>(bytes);
-
-        return FtpRemoteVault.FromManifest(manifest, client);
+        return [new(new(path), await inputFile.Value.ReadBytesAsync(ct))];
     }
 }

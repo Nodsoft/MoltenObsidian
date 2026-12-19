@@ -1,6 +1,7 @@
 using Nodsoft.MoltenObsidian.Manifest;
 using Nodsoft.MoltenObsidian.Tests.Vaults.FileSystem;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
+using Nodsoft.MoltenObsidian.Vaults.InMemory;
 
 namespace Nodsoft.MoltenObsidian.Tests.Manifest;
 
@@ -39,6 +40,34 @@ public sealed class VaultManifestTests
         await Assert.That(manifest.Name).IsEqualTo(vault.Name);
     }
     
+    /// <summary>Reserve only the fields serialized alongside a note's extension data.</summary>
+    [Test]
+    [Property("Description", "Manifest generation discards every casing of reserved file keys and retains similarly named frontmatter with its original spelling.")]
+    public async Task GenerateManifest_ReservesOnlyFileProperties()
+    {
+        InMemoryVault vault = new("Vault");
+        await vault.WriteNoteAsync("Guide.md", """
+            ---
+            path: Wrong.md
+            PATH: Other.md
+            SiZe: custom
+            hash: changed
+            contentType: text/plain
+            sourcePath: Home.md
+            HashTag: custom
+            hashTag: different
+            ---
+            # Guide
+            """u8.ToArray());
+
+        var manifest = await VaultManifestGenerator.GenerateManifestAsync(vault, TestContext.Current!.Execution.CancellationToken);
+        var metadata = manifest.Files.Single().Metadata;
+        await Assert.That(metadata.Keys).IsEquivalentTo(["sourcePath", "HashTag", "hashTag"]);
+        await Assert.That(metadata["sourcePath"]).IsEqualTo("Home.md");
+        await Assert.That(metadata["HashTag"]).IsEqualTo("custom");
+        await Assert.That(metadata["hashTag"]).IsEqualTo("different");
+    }
+
     /// <summary>
     /// Tests that a vault manifest is equivalent in file paths to its source vault.
     /// </summary>

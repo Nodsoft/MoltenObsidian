@@ -43,7 +43,7 @@
                     },
 
                     "contentType": {
-                        "pattern": "^([a-z]+\\/([a-z\\+]+))$",
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*$",
                         "type": "string",
                         "description": "The content type of the file."
                     },
@@ -61,6 +61,55 @@
 
                 "description": "An object representing a file in the vault."
             }
+        },
+
+        "pageTrees": {
+            "type": "object",
+            "description": "Markdown outlines keyed by the vault-relative path of each note in files.",
+            "additionalProperties": { "$ref": "#/definitions/pageTree" }
+        }
+    },
+
+    "definitions": {
+        "pageTree": {
+            "type": "object",
+            "properties": {
+                "roots": {
+                    "type": "array",
+                    "description": "Top-level headings in document order. Empty for a note without headings.",
+                    "items": { "$ref": "#/definitions/pageHeading" }
+                }
+            },
+            "required": ["roots"]
+        },
+        "pageHeading": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6,
+                    "description": "Original Markdown heading level."
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Plain-text heading label."
+                },
+                "displayTitle": {
+                    "type": "string",
+                    "description": "Inline Markdown without heading markers or block attributes."
+                },
+                "id": {
+                    "type": "string",
+                    "description": "HTML element ID without a leading #, when available."
+                },
+                "children": {
+                    "type": "array",
+                    "description": "Direct subheadings in document order.",
+                    "items": { "$ref": "#/definitions/pageHeading" }
+                }
+            },
+            "required": ["level", "title", "displayTitle", "children"]
         }
     },
     

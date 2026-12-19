@@ -42,11 +42,76 @@ moltenobsidian <command> [subcommand] [-a|--arguments [value]]
 
 # Features
 
+## Export an editable vault
+
+Create an archive from a local folder or a remote vault manifest. Extract it into an empty folder and open that folder in Obsidian. The archive preserves original Markdown, links, frontmatter and attachments. Use `ssg generate` for rendered HTML.
+
+```sh
+moltenobsidian export archive --from-folder ./MyVault -o MyVault.zip
+moltenobsidian export archive --from-folder ./MyVault -o Notes.tar.gz --exclude-obsidian
+moltenobsidian export archive --from-folder ./MyVault -o Notes.tar.zst --zstd-level=-3
+moltenobsidian export archive --from-folder ./MyVault --format tar.zst --zstd-level 12 -o Backup
+moltenobsidian export archive --from-url https://example.com/vault/moltenobsidian.manifest.json -o Notes.tar.bz2
+moltenobsidian export archive --from-url ftps://example.com/docs/index.json --format zip -o RemoteVault
+```
+
+| Option | Behaviour |
+| --- | --- |
+| `--from-folder <FOLDER>` | Local vault. A settings directory is optional. Symbolic links and junctions are rejected. |
+| `--from-url <URL>` | Full HTTP, HTTPS, FTP or FTPS manifest URL. Files are relative to the manifest directory after any HTTP redirects. |
+| `-o`, `--output <FILE>` | Required file in an existing directory outside the source vault. |
+| `--format <FORMAT>` | `zip`, `tar.gz`, `tar.bz2` or `tar.zst`. A filename with no extension gains the chosen suffix, defaulting to `.zip`. An explicit suffix must match. |
+| `--zstd-level <LEVEL>` | Only for `tar.zst`. Accepts integers from `-131072` to `22`. Omit this option or pass `0` for the default level of `3`. |
+| `--exclude-obsidian` | Omit Obsidian settings and plugins. Use this when sharing a vault that contains private plugin data. |
+| `-f`, `--force` | Replace an existing file after the new archive succeeds. |
+
+The CLI creates private temporary files and new archives. On Unix, only the owner can read or write them. A forced replacement retains any stricter owner permissions. On Windows, a replacement keeps the existing file's access control list.
+
+Specify exactly one source. Local exports include `.obsidian` by default and retain the other filesystem exclusions (`.git`, `.vs`, `.vscode`, `node_modules`, `.DS_Store` and `moltenobsidian.manifest.json`).
+
+Local exports index the vault once without watching for changes. Avoid editing files during the export because the CLI reads their contents as it writes the archive. The CLI rejects file or folder names that collide after Unicode normalization and case-insensitive comparison.
+
+For faster Zstandard exports, use a negative level such as `--zstd-level=-3`. Higher positive levels can reduce archive size at the cost of more time and memory, especially at levels 20–22. To extract `Notes.tar.zst`, run `tar -xf Notes.tar.zst` in an empty directory with a Zstandard-capable version of `tar`. Some installations also require the `zstd` executable.
+
+Remote archives include only files listed in the manifest. The default manifest omits `.obsidian`. To include settings for a trusted private destination, generate the manifest with the following replacement folder exclusions. Make sure the files themselves are available beside the manifest.
+
+```sh
+moltenobsidian manifest generate ./MyVault --ignore-folder .git --ignore-folder .vs --ignore-folder .vscode --ignore-folder node_modules
+```
+
+The CLI checks each supplied file size and Base64 SHA-256 hash while downloading. Missing fields are allowed. A mismatch fails the export and leaves any previous archive intact. Regenerate a stale manifest after editing the source files.
+
+Use HTTPS or FTPS for private vaults. FTP sends credentials and content in clear text. FTPS uses explicit TLS by default (port 21) and implicit TLS on port 990. The command accepts FTP user information in the URL. Avoid including secrets in shell history. For compressed TAR downloads, reserve temporary disk space for the largest file.
+
+## Import a GitHub wiki
+
+Import the wiki's pages and attachments into a local vault. Install Git on your `PATH` and configure Git credentials in advance for private repositories. The clone runs without prompts.
+
+```text
+moltenobsidian import ghwiki <link> [location] [--obsidian-links]
+```
+
+Replace `owner` and `project` with the GitHub account and repository name. This command creates `ProjectVault` if needed. Open that folder in Obsidian after the import.
+
+```sh
+moltenobsidian import ghwiki https://github.com/owner/project/wiki ./ProjectVault
+```
+
+You can also use a wiki page URL, the repository URL (`https://github.com/owner/project` with or without `.git`), or the wiki clone URL (`https://github.com/owner/project.wiki.git`). All forms import the entire wiki.
+
+Omit `location` to import into the current directory (`./`). An existing destination must be completely empty, including hidden files and folders. If a failure or cancellation leaves a partial import, retry in a fresh directory.
+
+`Home.md` becomes `index.md`. The importer uses the sidebar and footer to organize pages into folders and rewrites local links as relative Markdown paths. To use Obsidian wikilinks for simple page links, run this from an empty directory.
+
+```sh
+moltenobsidian import ghwiki https://github.com/owner/project/wiki --obsidian-links
+```
+
 
 ## Vault Manifest management
 
 ### Premise
-Some remote vaults do not support directory listing. As such, one efficient way we've overcome this issue is by creating a conventional file called a Vault Manifest, tasked with listing all files in a vault, along with the path, size, SHA256 checksum, and any frontmatter associated within the file.
+A vault manifest lists files for clients that cannot browse the remote directory. Each entry reserves `path`, `size`, `hash` (SHA-256) and `contentType`. The generator copies other frontmatter fields into the entry and ignores reserved names regardless of case. The note itself keeps all its frontmatter. Regenerate older manifests if a frontmatter field conflicted with a generated value.
 
 This is a process that is fully automated using the CLI Tool, and that we plan to also export to a GitHub Actions CI step in the near future.
 
@@ -61,12 +126,12 @@ Nonetheless, if you're adamant on the location, you can bypass the checks by run
 
 Similarly, there may be cases where you need to output the manifest to a separate folder. In these edge cases, specifying the `-o|--output <output-folder>` argument will allow you to output the manifest in a different folder (all while retaining the conventionally contingent `moltenobsidian.manifest.json` filename).
 
-Finally, if the default list of excluded folders/files is not sufficient, you can overwrite the list using the `--exclude-folder` and `--exclude-file` arguments. These can be invoked multiple times in the same command, like so:
+Use `--ignore-folder` or `--ignore-file` to replace the corresponding default list. Each option accepts a name that matches at any depth in the vault. Repeat the option to ignore multiple names.
 ```sh  
-moltenobsidian manifest generate "/path/to/vault/root"--exclude-folder ".obsidian" --exclude-folder ".git" --exclude-folder ".github"
+moltenobsidian manifest generate "/path/to/vault/root" --ignore-folder ".obsidian" --ignore-folder ".git" --ignore-folder ".github"
 ```  
 ```sh  
-moltenobsidian manifest generate "/path/to/vault/root"--exclude-file "my/secret/document.md" --exclude-file "secrets.json"
+moltenobsidian manifest generate "/path/to/vault/root" --ignore-file "document.md" --ignore-file "secrets.json"
 ```  
 
 For reference, these are the default exclusions:
@@ -74,10 +139,21 @@ For reference, these are the default exclusions:
 | **Entity Type** | **Exclusions** |  
 | --- | --- |  
 | **Folders** | `.obsidian` `.git` `.vs` `.vscode` `node_modules` |  
-| **Files** | `.DS_STORE` |  
+| **Files** | `.DS_Store` `moltenobsidian.manifest.json` |
 
 
-## Vault export
+### Page trees
+
+Use `--include-page-trees` to add a Markdown heading outline for each note. By default, the manifest omits the `pageTrees` section.
+
+```sh
+moltenobsidian manifest generate "/path/to/vault" --include-page-trees
+moltenobsidian ssg generate --from-folder "/path/to/vault" -o "/destination/directory" --generate-manifest --include-page-trees
+```
+
+Look up a note by its exact file path, for example `pageTrees["Docs/Guide.md"].roots`. Each heading has a `level`, plain-text `title`, Markdown `displayTitle`, optional HTML `id`, and `children` in document order. Notes without headings have an empty `roots` array. Attachments have no entry.
+
+## Static HTML export
 
 ### Premise
 Sometimes you would like to use your vault in non-ASP.NET applications.  

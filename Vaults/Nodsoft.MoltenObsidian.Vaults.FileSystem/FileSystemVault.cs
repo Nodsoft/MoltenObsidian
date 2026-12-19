@@ -14,12 +14,12 @@ public sealed class FileSystemVault : IWritableVault, IDisposable
 	private readonly ConcurrentDictionary<string, IVaultFolder> _folders;
 	private readonly ConcurrentDictionary<string, IVaultNote> _notes;
 
-	private readonly FileSystemWatcher _watcher;
+	private readonly FileSystemWatcher? _watcher;
 	private readonly DirectoryInfo _directoryInfo;
 	private readonly object _moveLock = new();
 
 	/// <summary>Stops monitoring the vault for filesystem changes.</summary>
-	public void Dispose() => _watcher.Dispose();
+	public void Dispose() => _watcher?.Dispose();
 
 	/// <summary>
 	/// Defines the filesystem folders ignored by this vault.
@@ -226,12 +226,25 @@ public sealed class FileSystemVault : IWritableVault, IDisposable
 	public static FileSystemVault FromDirectory(DirectoryInfo directory, 
 		IEnumerable<string> excludedFolders,
 		IEnumerable<string> excludedFiles
-	) => new(directory, excludedFolders, excludedFiles);
+	) => FromDirectory(directory, excludedFolders, excludedFiles, watchForChanges: true);
+
+	/// <summary>Indexes a vault with optional monitoring for external changes.</summary>
+	/// <param name="directory">The vault directory.</param>
+	/// <param name="excludedFolders">Folder names to exclude from the index.</param>
+	/// <param name="excludedFiles">File names to exclude from the index.</param>
+	/// <param name="watchForChanges">Set to false for a one-time index. File contents are still read on demand.</param>
+	[PublicAPI]
+	public static FileSystemVault FromDirectory(DirectoryInfo directory,
+		IEnumerable<string> excludedFolders,
+		IEnumerable<string> excludedFiles,
+		bool watchForChanges
+	) => new(directory, excludedFolders, excludedFiles, watchForChanges);
 
 	private FileSystemVault(
 		DirectoryInfo directory,
 		IEnumerable<string> excludedFolders,
-		IEnumerable<string> excludedFiles
+		IEnumerable<string> excludedFiles,
+		bool watchForChanges
 	) {
 		// First make sure the directory exists
 		if (!directory.Exists)
@@ -272,6 +285,8 @@ public sealed class FileSystemVault : IWritableVault, IDisposable
 		_notes = new(Files.Where(static x => x.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
 			.Select(x => new KeyValuePair<string, IVaultNote>(x.Key, (IVaultNote)x.Value)));
 		
+		if (!watchForChanges) return;
+
         // Initialize the watcher
         _watcher = new(directory.FullName)
         {

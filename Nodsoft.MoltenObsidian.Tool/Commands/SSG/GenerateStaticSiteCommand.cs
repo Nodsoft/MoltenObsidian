@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using JetBrains.Annotations;
-using Nodsoft.MoltenObsidian.Manifest;
 using Nodsoft.MoltenObsidian.Tool.Commands.Manifest;
 using Nodsoft.MoltenObsidian.Vault;
 using Spectre.Console;
@@ -40,8 +39,11 @@ public sealed class GenerateStaticSiteCommandSettings : CommandSettings
     [CommandOption("--ignored-folders <IGNORED_FILES>"), Description("Ignore an entire directory when creating the static site.")]
     public string[]? IgnoredFolders { get; private set; } = [..FileSystemVault.DefaultIgnoredFolders];
 
-    [CommandOption("--generate-manifest"), Description("Generate a manifest file for the local vault if missing")]
+    [CommandOption("--generate-manifest"), Description("Generate a manifest file for the local vault")]
     public bool GenerateManifest { get; private set; }
+
+    [CommandOption("--include-page-trees"), Description("Include each note's heading tree in the manifest. Requires --generate-manifest.")]
+    public bool IncludePageTrees { get; private set; }
     
     [CommandOption("--watch"), Description("Watch the vault for changes and regenerate the static site")]
     public bool Watch { get; private set; }
@@ -68,6 +70,11 @@ public sealed class GenerateStaticSiteCommandSettings : CommandSettings
 	        return ValidationResult.Error("Cannot generate a manifest for a remote vault");
         }
 
+        if (IncludePageTrees && !GenerateManifest)
+        {
+            return ValidationResult.Error("--include-page-trees requires --generate-manifest.");
+        }
+
         if (Watch && LocalVaultPath is null)
 		{
 	        return ValidationResult.Error("You can only use --watch with local vaults.");
@@ -79,7 +86,7 @@ public sealed class GenerateStaticSiteCommandSettings : CommandSettings
         {
 	        if (!Uri.IsWellFormedUriString(RemoteManifestUrlString, UriKind.Absolute))
             {
-                return ValidationResult.Error($"The url {RemoteManifestUrlString} is not valid or is not an absolute path");
+                return ValidationResult.Error("The url is not valid or is not an absolute path");
             }
             
             RemoteManifestUri = new(RemoteManifestUrlString);
@@ -103,7 +110,8 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 {
     public override async Task<int> ExecuteAsync(CommandContext context, GenerateStaticSiteCommandSettings settings, CancellationToken ct)
 	{
-		IVault vault = await StaticSiteGenerator.CreateReadVaultAsync(settings);
+		await using var source = await StaticSiteGenerator.CreateReadVaultAsync(settings, ct);
+		IVault vault = source.Vault;
 		
 		if (settings.DebugMode)
         {
@@ -119,70 +127,39 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 		string[] ignoredFiles = settings.IgnoredFiles ?? [..FileSystemVault.DefaultIgnoredFiles];
 		string[] ignoredFolders = settings.IgnoredFolders ?? [..FileSystemVault.DefaultIgnoredFolders];
 
-		RemoteVaultManifest manifest = null!;
-		
-		if (settings.GenerateManifest)
+		async Task GenerateSiteAsync()
 		{
-			await GenerateManifestCommand.GenerateManifestAsync(vault, settings.LocalVaultPath!, settings.OutputPath, settings.DebugMode,_ => true, ct);
+			// Use the same selection for the outline, file list and exported assets on each rebuild.
+			var files = vault.Files.Where(pair => !StaticSiteGenerator.IsIgnored(pair.Key, ignoredFolders, ignoredFiles)).ToArray();
+			// Windows interprets a colon as an alternate data stream. Check only selected files, before downloading any.
+			if (OperatingSystem.IsWindows() && files.Any(pair => pair.Key.Contains(':')))
+				throw new InvalidDataException("Unsafe Windows output path. Exclude files containing a colon.");
+
+			if (settings.GenerateManifest)
+			{
+				await GenerateManifestCommand.GenerateManifestAsync(vault.Name, files.Select(pair => pair.Value), settings.OutputPath!,
+					settings.DebugMode, settings.IncludePageTrees, _ => true, ct);
+			}
+
+			await WriteStaticFilesAsync(files, settings.OutputPath!, ct);
 		}
-		
-		await WriteStaticFilesAsync(vault, settings.OutputPath!, ignoredFiles, ignoredFolders, ct);
+
+		await GenerateSiteAsync();
 
 		if (settings.Watch)
 		{
-			await AnsiConsole.Console.Status().StartAsync("Watching vault for changes...", async ctx =>
-			{
-				ctx.Spinner(Spinner.Known.Dots);
-				ctx.SpinnerStyle(Style.Parse("purple bold"));
-
-				// Watch for changes
-				vault.VaultUpdate += async (_, args) =>
-				{
-					try
-					{
-						if (args.Entity.Path is RemoteVaultManifest.ManifestFileName)
-						{
-							AnsiConsole.MarkupLine(/*lang=md*/"[grey]Manifest update detected. Ignoring...[/]");
-							return;
-						}
-					
-						// Print a status message.
-						AnsiConsole.MarkupLine(/*lang=md*/$"[grey]Vault update detected (Entity name: [/]{args.Entity.Path}[grey], Change type: [/]{args.Type})");
-						AnsiConsole.MarkupLine(/*lang=md*/"[blue]Regenerating SSG assets...[/]");
-
-						if (settings.GenerateManifest)
-						{
-							await GenerateManifestCommand.GenerateManifestAsync(vault, settings.LocalVaultPath!, settings.OutputPath, settings.DebugMode,_ => true, ct);
-						}
-						
-						await WriteStaticFilesAsync(vault, settings.OutputPath!, ignoredFiles, ignoredFolders, ct);
-					}
-					catch (Exception e)
-					{
-						// Print an error message.
-						AnsiConsole.MarkupLine(/*lang=md*/"[red]An error occurred while regenerating the manifest:[/]");
-						AnsiConsole.WriteException(e, ExceptionFormats.ShortenEverything);
-					}
-				};
-				
-				await Task.Delay(-1, ct);
-			});
+			await VaultWatcher.WatchAsync(vault, "SSG assets", GenerateSiteAsync, ct);
 		}
 		
 		return 0;
 	}
 
-    internal static async Task WriteStaticFilesAsync(IVault vault, DirectoryInfo outputDirectory, string[] ignoredFiles, string[] ignoredFolders, CancellationToken ct)
+    private static async Task WriteStaticFilesAsync(IEnumerable<KeyValuePair<string, IVaultFile>> files, DirectoryInfo outputDirectory, CancellationToken ct)
 	{
 		AnsiConsole.MarkupLine(/*lang=md*/"Generating static assets...");
 		
-		foreach (KeyValuePair<string, IVaultFile> pathFilePair in vault.Files)
+		foreach (KeyValuePair<string, IVaultFile> pathFilePair in files)
 		{
-			if (StaticSiteGenerator.IsIgnored(pathFilePair.Key, ignoredFolders, ignoredFiles))
-			{
-				continue;
-			}
-
 			List<InfoDataPair> fileData = await StaticSiteGenerator.CreateOutputFilesAsync(outputDirectory.ToString(), pathFilePair, ct);
 			await Task.WhenAll(fileData.Select(idp => WriteDataAsync(idp, ct)));
 		}

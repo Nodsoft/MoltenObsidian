@@ -13,6 +13,8 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\Nodsoft.MoltenObsidian.Export.Archive\Nodsoft.MoltenObsidian.Export.Archive.csproj" />
+      <ProjectReference Include="..\Nodsoft.MoltenObsidian.Import.GitHubWiki\Nodsoft.MoltenObsidian.Import.GitHubWiki.csproj" />
       <ProjectReference Include="..\Nodsoft.MoltenObsidian.Manifest\Nodsoft.MoltenObsidian.Manifest.csproj" />
       <ProjectReference Include="..\Nodsoft.MoltenObsidian\Nodsoft.MoltenObsidian.csproj" />
       <ProjectReference Include="..\Vaults\Nodsoft.MoltenObsidian.Vaults.FileSystem\Nodsoft.MoltenObsidian.Vaults.FileSystem.csproj" />

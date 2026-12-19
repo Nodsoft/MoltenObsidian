@@ -1,12 +1,16 @@
 import { expect, test } from '@playwright/test';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import { readdirSync, readFileSync } from 'node:fs';
+import { visit } from 'unist-util-visit';
 
 // Keep this independent of the generated manifest. A missing note must fail even
 // if the build, sitemap and sidebar all omit it together.
 const notes = {
   'Index.md': 'MoltenObsidian',
   'Getting Started.md': 'Getting Started',
+  'Library/GitHub Wiki Import.md': 'Import a GitHub wiki',
   'Library/Markdown Conversion.md': 'Markdown Conversion',
+  'Library/Vault Archive Export.md': 'Export a vault in .NET',
   'Library/Vaults Providers/Index.md': 'Vault Providers',
   'Library/Vaults Providers/Filesystem.md': 'Filesystem Vault Provider',
   'Library/Vaults Providers/FTP.md': 'FTP / FTPS Vault Provider',
@@ -14,12 +18,35 @@ const notes = {
   'Library/Vaults Providers/InMemory.md': 'In-Memory Vault Provider',
   'Tool/Index.md': 'Molten Obsidian - CLI Tool',
   'Tool/Static Site Generation.md': 'Static Site Generation',
+  'Tool/Vault Archives.md': 'Export a vault from the CLI',
   'Tool/Vault Manifests.md': 'Vault Manifest management',
 };
 
 function route(file) {
   return '/' + file.replace(/(^|\/)Index\.md$/, '$1').replace(/\.md$/, '/');
 }
+
+function countWikilinks(markdown) {
+  // Markdown keeps inline and block code separate from prose text nodes.
+  let count = 0;
+  visit(fromMarkdown(markdown), 'text', ({ value }) => {
+    count += value.match(/\[\[.+?\]\]/g)?.length ?? 0;
+  });
+  return count;
+}
+
+test('wikilink counts exclude code examples and include unresolved prose links', () => {
+  const markdown = [
+    'See [[Tool/Index|CLI]] and `[[Example]]`.',
+    '',
+    '```md',
+    '[[Another example]]',
+    '```',
+    '',
+    '- [[Missing note]]',
+  ].join('\n');
+  expect(countWikilinks(markdown)).toBe(2);
+});
 
 test.beforeEach(async ({ page }) => {
   // The site must work without third-party fonts.
@@ -52,8 +79,8 @@ test('all articles and their local links resolve to content', async ({ page }) =
       const links = await article.locator('a[href]').evaluateAll(items =>
         items.filter(a => a.origin === location.origin).map(a => a.href));
       // The converter can silently drop an unresolved wikilink.
-      const wikilinks = readFileSync('vault/' + file, 'utf8').match(/\[\[.+?\]\]/g) ?? [];
-      expect(links.length, file).toBeGreaterThanOrEqual(wikilinks.length);
+      const markdown = readFileSync('vault/' + file, 'utf8');
+      expect(links.length, file).toBeGreaterThanOrEqual(countWikilinks(markdown));
       for (const url of links) targets.add(url);
     });
   }
@@ -116,6 +143,131 @@ test('mobile fragment links land below the fixed menu', async ({ page }) => {
   await expect(page).toHaveURL(/#ignored-files-folders$/);
   const heading = page.locator('#ignored-files-folders');
   await expect(heading).toBeInViewport();
+  await expect(page.locator('.page-tree [aria-current="location"]')).toHaveText('Ignored Files / Folders');
   const header = await page.locator('#sidebar').boundingBox();
   expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+});
+
+test('every page outline matches the served manifest and rendered headings', async ({ page, request }) => {
+  const response = await request.get('/vault/moltenobsidian.manifest.json');
+  await expect(response).toBeOK();
+  const { pageTrees } = await response.json();
+  expect(Object.keys(pageTrees ?? {}).sort()).toEqual(Object.keys(notes).sort());
+  const expectedTree = (headings, pathname) => headings.flatMap(heading => {
+    const children = expectedTree(heading.children, pathname);
+    if (!heading.title.trim()) return children;
+    return {
+      title: heading.title,
+      href: heading.id ? pathname + '#' + encodeURIComponent(heading.id) : null,
+      children,
+    };
+  });
+
+  for (const file of Object.keys(notes)) {
+    await test.step(file, async () => {
+      await page.goto(route(file));
+      const nav = page.getByRole('navigation', { name: 'On this page', exact: true });
+      const expected = expectedTree(pageTrees[file].roots, new URL(page.url()).pathname);
+      const headingIds = await page.locator('article :is(h1, h2, h3, h4, h5, h6)[id]')
+        .evaluateAll(headings => headings.filter(heading => heading.textContent.trim()).map(heading => heading.id));
+      if (expected.length === 0) {
+        expect(headingIds).toEqual([]);
+        await expect(page.locator('.page-tree, .has-page-tree')).toHaveCount(0);
+        await expect(nav).toHaveCount(0);
+        return;
+      }
+
+      await expect(nav).toBeVisible();
+      const tree = await nav.locator(':scope > ul').evaluate(list => {
+        function walk(list) {
+          return Array.from(list.children, item => {
+            const label = item.firstElementChild;
+            const children = item.querySelector(':scope > ul');
+            return { title: label.textContent, href: label.getAttribute('href'), children: children ? walk(children) : [] };
+          });
+        }
+        return walk(list);
+      });
+      expect(tree).toEqual(expected);
+
+      const linkIds = await nav.getByRole('link').evaluateAll(links =>
+        links.map(link => decodeURIComponent(new URL(link.href).hash.slice(1))));
+      expect(linkIds).toEqual(headingIds);
+    });
+  }
+});
+
+test('the current section follows article scrolling without changing the URL', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto('/Tool/Vault%20Manifests/#usage');
+  const main = page.locator('main');
+  const current = page.locator('.page-tree [aria-current="location"]');
+  await expect(current).toHaveText('Usage');
+
+  await page.locator('article #page-trees').evaluate(heading => heading.scrollIntoView());
+  await expect(current).toHaveText('Page trees');
+  await main.evaluate(panel => panel.scrollBy(0, 200));
+  await expect(page.locator('article #page-trees')).not.toBeInViewport();
+  await expect(current).toHaveText('Page trees');
+
+  await main.evaluate(panel => panel.scrollTop = panel.scrollHeight);
+  await expect(current).toHaveText('Developer features');
+  await main.evaluate(panel => panel.scrollTop = 0);
+  await expect(current).toHaveText('Vault Manifest management');
+  await expect(page).toHaveURL(/#usage$/);
+});
+
+test('page outline stays available beside a scrolled desktop article', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/Tool/Static%20Site%20Generation/');
+  const nav = page.getByRole('navigation', { name: 'On this page', exact: true });
+  const outline = page.locator('.page-tree');
+  const article = await page.locator('article').boundingBox();
+  expect((await outline.boundingBox()).x).toBeGreaterThanOrEqual(article.x + article.width);
+  const current = nav.locator('[aria-current="location"]');
+  // Neither of the last two headings can scroll all the way to the top.
+  await page.locator('main').evaluate(panel => panel.scrollTop = panel.scrollHeight - panel.clientHeight - 60);
+  await expect(current).toHaveText('Supported Protocols');
+  await page.locator('main').evaluate(panel => panel.scrollTop = panel.scrollHeight);
+  await expect(current).toHaveText('Developer features');
+  await nav.getByRole('link', { name: 'Supported Protocols' }).click();
+  await expect(current).toHaveText('Supported Protocols');
+  await nav.getByRole('link', { name: 'Developer features', exact: true }).click();
+  await expect(page).toHaveURL(/#developer-features$/);
+  await expect(page.locator('article #developer-features')).toBeInViewport();
+  await expect(current).toHaveText('Developer features');
+  await expect(nav.getByRole('link', { name: 'Usage', exact: true })).toBeInViewport();
+  await page.screenshot({ path: 'test-results/page-tree-desktop.png' });
+
+  // Both the canonical route and explicit index alias use the note's vault path.
+  await page.locator('.vault-nav').getByRole('link', { name: 'Tool', exact: true }).click();
+  await expect(nav.getByRole('link', { name: 'Installation', exact: true })).toBeVisible();
+  await expect(current).toHaveText('Molten Obsidian - CLI Tool');
+  await expect(nav.getByRole('link', { name: 'Developer features', exact: true })).toHaveCount(0);
+  const canonicalLinks = await nav.getByRole('link').allTextContents();
+  await page.goto('/Tool/Index/');
+  expect(await nav.getByRole('link').allTextContents()).toEqual(canonicalLinks);
+});
+
+test('mobile page outline collapses with the keyboard and jumps below the menu', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/Tool/Static%20Site%20Generation/');
+  const nav = page.getByRole('navigation', { name: 'On this page', exact: true });
+  const summary = page.locator('.page-tree summary');
+  await expect(nav).toBeVisible();
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await expect(nav).toBeHidden();
+  await page.keyboard.press('Enter');
+  await expect(nav).toBeVisible();
+  await page.screenshot({ path: 'test-results/page-tree-mobile.png' });
+  await nav.getByRole('link', { name: 'Developer features', exact: true }).click();
+  await expect(page).toHaveURL(/#developer-features$/);
+  const heading = page.locator('article #developer-features');
+  await expect(heading).toBeInViewport();
+  const header = await page.locator('#sidebar').boundingBox();
+  expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+  const outline = await page.locator('.page-tree').boundingBox();
+  expect(outline.x).toBeGreaterThanOrEqual(0);
+  expect(outline.x + outline.width).toBeLessThanOrEqual(390);
 });

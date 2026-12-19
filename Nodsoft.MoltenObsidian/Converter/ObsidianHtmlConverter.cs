@@ -1,4 +1,5 @@
 ﻿using Markdig;
+using Markdig.Syntax;
 using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Converter;
@@ -38,12 +39,14 @@ public sealed class ObsidianHtmlConverter
 	/// <param name="markdown">The Markdown to convert.</param>
 	/// <param name="currentFile">The current file whose contents are being converted.</param>
 	public string Convert(string markdown, IVaultNote currentFile)
-		=> Markdown.ToHtml(markdown, _pipeline, new()
-			{
-				Properties =
-				{
-					{ "currentFile", currentFile }
-				}
-			}
-		);
+		=> Markdown.ToHtml(markdown, _pipeline, CreateContext(currentFile));
+
+	internal MarkdownDocument Parse(string markdown, IVaultNote? currentFile)
+		=> Markdown.Parse(markdown, _pipeline, CreateContext(currentFile));
+
+	internal string Convert(MarkdownDocument document) => document.ToHtml(_pipeline);
+
+	private static MarkdownParserContext? CreateContext(IVaultNote? currentFile) => currentFile is null
+		? null
+		: new() { Properties = { { "currentFile", currentFile } } };
 }

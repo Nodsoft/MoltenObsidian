@@ -39,13 +39,18 @@ public class FtpRemoteFile : IVaultFile
     public IVault Vault { get; }
 
     /// <inheritdoc />
-    public string ContentType { get; }
+    public string ContentType => _manifestFile.ContentType ?? "application/octet-stream";
 
     /// <inheritdoc />
-    public async ValueTask<Stream> OpenReadAsync()
+    public ValueTask<Stream> OpenReadAsync() => OpenReadAsync(CancellationToken.None);
+
+    /// <summary>Opens the file and allows cancellation while connecting and starting the transfer.</summary>
+    public async ValueTask<Stream> OpenReadAsync(CancellationToken ct)
     {
-        AsyncFtpClient client = await ((FtpRemoteVault)Vault).AsyncFtpClient.EnsureConnected();
-        return await client.OpenRead(_manifestFile.Path);
+        AsyncFtpClient client = ((FtpRemoteVault)Vault).AsyncFtpClient;
+        if (!client.IsConnected) await client.Connect(ct);
+        Stream stream = await client.OpenRead(_manifestFile.Path, token: ct);
+        return stream is FtpDataStream data ? new FtpReadStream(data) : stream;
     }
 
     internal static FtpRemoteFile FromManifest(ManifestFile file, string name, IVaultFolder parent) =>
