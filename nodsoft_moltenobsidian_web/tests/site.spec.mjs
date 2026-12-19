@@ -10,6 +10,7 @@ const notes = {
   'Getting Started.md': 'Getting Started',
   'Library/GitHub Wiki Import.md': 'Import a GitHub wiki',
   'Library/Markdown Conversion.md': 'Markdown Conversion',
+  'Library/PageTree.md': 'PageTree',
   'Library/Vault Archive Export.md': 'Export a vault in .NET',
   'Library/Vaults Providers/Index.md': 'Vault Providers',
   'Library/Vaults Providers/Filesystem.md': 'Filesystem Vault Provider',
@@ -17,6 +18,7 @@ const notes = {
   'Library/Vaults Providers/HTTP.md': 'HTTP / HTTPS Vault Provider',
   'Library/Vaults Providers/InMemory.md': 'In-Memory Vault Provider',
   'Tool/Index.md': 'Molten Obsidian - CLI Tool',
+  'Tool/GitHub Wiki Import.md': 'Import a GitHub wiki from the CLI',
   'Tool/Static Site Generation.md': 'Static Site Generation',
   'Tool/Vault Archives.md': 'Export a vault from the CLI',
   'Tool/Vault Manifests.md': 'Vault Manifest management',
@@ -94,6 +96,79 @@ test('all articles and their local links resolve to content', async ({ page }) =
     await expect(page.locator('article').getByRole('heading').first()).toBeVisible();
     if (id) expect(await page.evaluate(id => !!document.getElementById(id), id), url).toBe(true);
   }
+});
+
+test('each CLI guide has a parameter table that fits on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const file of Object.keys(notes).filter(file => file.startsWith('Tool/'))) {
+    await test.step(file, async () => {
+      await page.goto(route(file));
+      const table = page.locator('article h2#parameters + table');
+      await expect(table.locator('th')).toHaveText(['Parameter', 'Description']);
+      await expect(table.locator('tbody td:first-child')).toContainText(['--help']);
+      expect(await table.evaluate(el => el.scrollWidth <= el.closest('article').clientWidth)).toBe(true);
+    });
+  }
+});
+
+for (const [layout, width] of [['desktop', 1280], ['mobile', 390]]) {
+  test(`overflowing ${layout} navigation scrolls between the brand and footer`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto('/');
+    if (layout === 'mobile') await page.getByRole('button', { name: 'Toggle navigation' }).click();
+
+    const nav = page.locator('#vault-nav');
+    const brand = page.locator('.navbar-brand');
+    const footer = page.locator('#sidebar footer');
+    await expect(footer).toBeInViewport({ ratio: 0.99 });
+    const brandBox = await brand.boundingBox();
+    const footerBox = await footer.boundingBox();
+
+    await nav.hover();
+    await page.mouse.wheel(0, await nav.evaluate(el => el.scrollHeight));
+    await expect.poll(() => nav.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect(nav.getByRole('link').last()).toBeInViewport({ ratio: 0.99 });
+    expect(await brand.boundingBox()).toEqual(brandBox);
+    expect(await footer.boundingBox()).toEqual(footerBox);
+  });
+}
+
+test('sidebar folders toggle independently and keep their index links usable', async ({ page }) => {
+  await page.goto('/');
+  const nav = page.locator('#vault-nav');
+  const library = nav.getByRole('button', { name: /Library/ });
+  const providers = nav.getByRole('button', { name: /Vaults Providers/ });
+  const index = nav.getByRole('link', { name: 'Vaults Providers' });
+  const http = nav.getByRole('link', { name: 'HTTP' });
+  const manifests = nav.getByRole('link', { name: 'Vault Manifests' });
+
+  await providers.press('Enter');
+  await expect(providers).toHaveAttribute('aria-expanded', 'false');
+  await expect(http).toBeHidden();
+  await expect(index).toBeVisible();
+  await library.click();
+  await expect(index).toBeHidden();
+  await expect(manifests).toBeVisible();
+  await library.click();
+  await expect(providers).toHaveAttribute('aria-expanded', 'false');
+  await providers.press('Space');
+  await expect(providers).toHaveAttribute('aria-expanded', 'true');
+  await expect(http).toBeVisible();
+
+  await index.click();
+  await expect(index).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('button', { name: /Tool/ }).click();
+  await expect(manifests).toBeHidden();
+  await expect(http).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Tool', exact: true })).toBeVisible();
+
+  // Navigating through the article reopens only the branch containing the new page.
+  await library.click();
+  await page.locator('article').getByRole('link', { name: 'HTTP', exact: true }).click();
+  await expect(http).toHaveAttribute('aria-current', 'page');
+  await expect(http).toBeInViewport();
+  await expect(library).toHaveAttribute('aria-expanded', 'true');
+  await expect(manifests).toBeHidden();
 });
 
 test('desktop navigation works at the sidebar breakpoint and marks index aliases', async ({ page }) => {
@@ -204,14 +279,15 @@ test('the current section follows article scrolling without changing the URL', a
   const current = page.locator('.page-tree [aria-current="location"]');
   await expect(current).toHaveText('Usage');
 
-  await page.locator('article #page-trees').evaluate(heading => heading.scrollIntoView());
-  await expect(current).toHaveText('Page trees');
+  const parameters = page.locator('article #parameters');
+  await parameters.evaluate(heading => heading.scrollIntoView());
+  await expect(current).toHaveText('Parameters');
   await main.evaluate(panel => panel.scrollBy(0, 200));
-  await expect(page.locator('article #page-trees')).not.toBeInViewport();
-  await expect(current).toHaveText('Page trees');
+  await expect(parameters).not.toBeInViewport();
+  await expect(current).toHaveText('Parameters');
 
   await main.evaluate(panel => panel.scrollTop = panel.scrollHeight);
-  await expect(current).toHaveText('Developer features');
+  await expect(current).toHaveText('Ignored Files / Folders');
   await main.evaluate(panel => panel.scrollTop = 0);
   await expect(current).toHaveText('Vault Manifest management');
   await expect(page).toHaveURL(/#usage$/);
@@ -225,17 +301,17 @@ test('page outline stays available beside a scrolled desktop article', async ({ 
   const article = await page.locator('article').boundingBox();
   expect((await outline.boundingBox()).x).toBeGreaterThanOrEqual(article.x + article.width);
   const current = nav.locator('[aria-current="location"]');
-  // Neither of the last two headings can scroll all the way to the top.
+  // The examples and their subsections share the bottom of the article.
   await page.locator('main').evaluate(panel => panel.scrollTop = panel.scrollHeight - panel.clientHeight - 60);
-  await expect(current).toHaveText('Supported Protocols');
+  await expect(current).toHaveText('Examples');
   await page.locator('main').evaluate(panel => panel.scrollTop = panel.scrollHeight);
-  await expect(current).toHaveText('Developer features');
-  await nav.getByRole('link', { name: 'Supported Protocols' }).click();
-  await expect(current).toHaveText('Supported Protocols');
-  await nav.getByRole('link', { name: 'Developer features', exact: true }).click();
-  await expect(page).toHaveURL(/#developer-features$/);
-  await expect(page.locator('article #developer-features')).toBeInViewport();
-  await expect(current).toHaveText('Developer features');
+  await expect(current).toHaveText('Remote vault');
+  await nav.getByRole('link', { name: 'Local vault' }).click();
+  await expect(current).toHaveText('Local vault');
+  await nav.getByRole('link', { name: 'Remote vault', exact: true }).click();
+  await expect(page).toHaveURL(/#remote-vault$/);
+  await expect(page.locator('article #remote-vault')).toBeInViewport();
+  await expect(current).toHaveText('Remote vault');
   await expect(nav.getByRole('link', { name: 'Usage', exact: true })).toBeInViewport();
   await page.screenshot({ path: 'test-results/page-tree-desktop.png' });
 
@@ -243,7 +319,7 @@ test('page outline stays available beside a scrolled desktop article', async ({ 
   await page.locator('.vault-nav').getByRole('link', { name: 'Tool', exact: true }).click();
   await expect(nav.getByRole('link', { name: 'Installation', exact: true })).toBeVisible();
   await expect(current).toHaveText('Molten Obsidian - CLI Tool');
-  await expect(nav.getByRole('link', { name: 'Developer features', exact: true })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Remote vault', exact: true })).toHaveCount(0);
   const canonicalLinks = await nav.getByRole('link').allTextContents();
   await page.goto('/Tool/Index/');
   expect(await nav.getByRole('link').allTextContents()).toEqual(canonicalLinks);
@@ -261,9 +337,9 @@ test('mobile page outline collapses with the keyboard and jumps below the menu',
   await page.keyboard.press('Enter');
   await expect(nav).toBeVisible();
   await page.screenshot({ path: 'test-results/page-tree-mobile.png' });
-  await nav.getByRole('link', { name: 'Developer features', exact: true }).click();
-  await expect(page).toHaveURL(/#developer-features$/);
-  const heading = page.locator('article #developer-features');
+  await nav.getByRole('link', { name: 'Parameters', exact: true }).click();
+  await expect(page).toHaveURL(/#parameters$/);
+  const heading = page.locator('article #parameters');
   await expect(heading).toBeInViewport();
   const header = await page.locator('#sidebar').boundingBox();
   expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);

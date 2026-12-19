@@ -44,6 +44,48 @@ table, .table {
   }
 }
 
+// Allow long paths and command examples to wrap on narrow screens.
+&:has(> #parameters) {
+  overflow-wrap: anywhere;
+}
+
+#parameters + table {
+  width: 100%;
+  text-align: left;
+
+  code {
+    display: inline-block;
+  }
+
+  @media (width >= map.get($breakpoints, "sm")) {
+    td:first-child {
+      white-space: nowrap;
+    }
+  }
+
+  @media (width < map.get($breakpoints, "sm")) {
+    position: relative;
+
+    thead {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+
+    td {
+      display: block;
+    }
+
+    td:first-child {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    td:last-child {
+      border-top: 0;
+    }
+  }
+}
+
 // Callouts / Alerts
 .markdown-alert {
   @mixin callout-color($name, $color) {

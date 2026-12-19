@@ -2,7 +2,7 @@
 
 Use `GitHubWikiImporter` to turn a GitHub wiki into an Obsidian vault. It copies pages and attachments, builds folders from the wiki navigation, and updates links to follow the new paths.
 
-To import directly into a local folder from the command line, use `moltenobsidian import ghwiki` with the [[Tool/Index|CLI tool]].
+For command-line usage and parameters, see [[Tool/GitHub Wiki Import|Import a GitHub wiki from the CLI]].
 
 ## Set up the destination
 

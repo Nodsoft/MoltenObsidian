@@ -1,5 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
+@use "sass:color";
 @use "sass:map";
 
 @import "./responsive";
@@ -24,26 +25,47 @@ html, .html {
   color: white;
 }
 
-::-webkit-scrollbar {
-  width: 1rem;
-  
-  @mixin scrollbar-common() {
-    border-radius: 0.8rem;
-    transition: all 0.3s;
-  }
+@media (forced-colors: none) {
+  $thumb: color.mix($accent-light, $accent, 70%);
+  $track: rgba($accent-light, 0.08);
 
-  &-track {
-    @include scrollbar-common();
-    background: rgba(black, 0.2)
-  }
-
-  &-thumb {
-    @include scrollbar-common();
-    background-color: $accent-dark;
-    
-    &:hover {
-      background-color: $accent;
+  // Non-auto native properties override custom scrollbar styles in Chromium.
+  @supports not selector(::-webkit-scrollbar) {
+    :root {
+      scrollbar-color: $thumb $track;
     }
+
+    .vault-nav, #sidebar footer, .page-tree {
+      scrollbar-width: thin;
+    }
+  }
+
+  ::-webkit-scrollbar {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  :is(.vault-nav, #sidebar footer, .page-tree)::-webkit-scrollbar {
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 1rem;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-track {
+    background-color: $track;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: $thumb;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: $accent-light;
   }
 }
 

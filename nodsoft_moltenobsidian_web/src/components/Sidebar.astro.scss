@@ -9,11 +9,11 @@ header {
 
 #sidebar {
   display: flex;
-  gap: 2rem;
+  gap: min(2rem, 3.5dvh);
   flex-direction: column;
   margin: 0;
   padding: 1rem;
-  overflow: auto;
+  min-height: 0;
   
   @media (min-width: map.get($breakpoints, 'lg')) {
     position: sticky;
@@ -22,7 +22,7 @@ header {
 
   @media (width < map.get($breakpoints, 'lg')) {
     position: fixed;
-    height: calc(100vh - 2rem);
+    height: calc(100dvh - 2rem);
     width: calc(100vw - 2rem);
     z-index: 100;
     @include bg-acrylic($background);
@@ -50,6 +50,7 @@ header {
   
   .navbar-brand {
     display: flex;
+    flex-shrink: 0;
     flex-direction: row;
     gap: 1rem;
     align-items: center;
@@ -68,13 +69,18 @@ header {
   }
 
   .vault-nav {
-    display: flex;
-    flex-direction: column;
-    // Let the whole sidebar scroll on short screens, including the footer.
-    flex: 1 0 auto;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    overflow-wrap: anywhere;
     
-    a, .vault-folder-title {
+    .vault-item-title {
       border-bottom: 4px solid transparent;
+    }
+
+    a, .vault-folder-title {
       text-decoration: none;
       color: white;
       opacity: 0.8;
@@ -82,24 +88,72 @@ header {
   }
 }
 
-.nav-category {
+.vault-children:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  .nav-category {
-    margin-bottom: 0.3rem;
+}
 
-    > *:not(.vault-folder-title) {
-      margin-left: 1rem;
-    }
+.vault-folder + .vault-children {
+  margin: 0.3rem 0 0 1rem;
+}
+
+.vault-folder {
+  display: flex;
+
+  .vault-folder-title {
+    display: flex;
+    align-items: center;
+    flex: 1;
+  }
+}
+
+.folder-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: $accent-light;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:only-child {
+    width: 100%;
+  }
+
+  svg {
+    width: 2.5rem;
+  }
+
+  &[aria-expanded="false"] svg {
+    transform: rotate(-90deg);
+  }
+
+  &:hover, &:focus-visible {
+    background: rgba(white, 0.1);
+    color: white;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent-light;
+    outline-offset: -2px;
   }
 }
 
 
-footer {
+#sidebar footer {
   margin-left: 1rem;
   margin-right: 1rem;
   flex-shrink: 0;
+  // Keep the links reachable even in a short landscape viewport.
+  max-height: 40dvh;
+  overflow-y: auto;
   
   color: white;
   opacity: 0.8;
