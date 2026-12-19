@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Reflection;
+using Nodsoft.MoltenObsidian.Tool.Commands.Export;
 using Nodsoft.MoltenObsidian.Tool.Commands.Import;
 using Nodsoft.MoltenObsidian.Tool.Commands.Manifest;
 using Nodsoft.MoltenObsidian.Tool.Commands.SSG;
@@ -25,6 +26,15 @@ app.Configure(static config =>
 	config.ValidateExamples();
 #endif
 	
+	config.AddBranch("export", static exportConfig =>
+	{
+		exportConfig.SetDescription("Export an editable vault");
+		exportConfig.AddCommand<ExportArchiveCommand>("archive")
+			.WithDescription("Archive a local or remote vault as ZIP, TAR.GZ, TAR.BZ2 or TAR.ZST.")
+			.WithExample("export", "archive", "--from-folder", "./Vault", "-o", "Vault.zip")
+			.WithExample("export", "archive", "--from-url", "https://example.org/", "-o", "V.zip");
+	});
+
 	config.AddBranch("import", static importConfig =>
 	{
 		importConfig.SetDescription("Import content into a local vault");

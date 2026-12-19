@@ -163,6 +163,29 @@ Use `ObsidianPageNavigation` to link to the headings of the current note. Callin
 
 The component renders nested lists and marks the link matching the current URL fragment. It hides the navigation when there are no headings to display. Use `Label` to change “On this page”, pass HTML attributes such as `class` to the navigation element, or supply a `HeadingTemplate` for custom inline labels. The template receives a `PageHeading` and runs inside the existing link or text label.
 
+## Export an editable vault
+
+Use the [CLI tool](Nodsoft.MoltenObsidian.Tool/README.md#export-an-editable-vault) to create a ZIP, `.tar.gz`, `.tar.bz2` or Zstandard (`.tar.zst`) archive. Extract it into a new folder and open that folder in Obsidian.
+
+```sh
+moltenobsidian export archive --from-folder ./MyVault -o MyVault.zip
+moltenobsidian export archive --from-folder ./MyVault -o MyVault.tar.zst --zstd-level=-3
+moltenobsidian export archive --from-url https://example.com/vault/moltenobsidian.manifest.json -o MyVault.tar.gz
+```
+
+The CLI includes available `.obsidian` settings and plugins by default. Pass `--exclude-obsidian` to omit them before sharing.
+
+In .NET, install `Nodsoft.MoltenObsidian.Export.Archive` and import `Nodsoft.MoltenObsidian.Export.Archive`. Given an `IVault`, export its visible files and folders to a stream or request a byte array.
+
+```csharp
+await using var output = File.Create("MyVault.zip");
+await vault.ExportArchiveAsync(output);
+byte[] bytes = await vault.ExportArchiveBytesAsync(VaultArchiveFormat.TarGZip);
+byte[] zstd = await vault.ExportArchiveBytesAsync(VaultArchiveFormat.TarZstd, zstdLevel: 12);
+```
+
+The [library guide](nodsoft_moltenobsidian_web/vault/Library/Vault%20Archive%20Export.md) covers provider exclusions, temporary storage and an authorized ASP.NET Core download endpoint.
+
 ## Import a GitHub wiki
 
 With Git on your `PATH` and the [CLI tool](Nodsoft.MoltenObsidian.Tool/README.md#import-a-github-wiki) installed, import a wiki into a new or empty folder and open it in Obsidian.
@@ -204,7 +227,7 @@ Our CLI tool aims at cutting down the menial tasks associated with implementing 
 
 ## Running tests
 
-The core and Blazor test projects use [TUnit](https://tunit.dev/) and Microsoft.Testing.Platform.
+The library, Blazor and CLI test projects use [TUnit](https://tunit.dev/) and Microsoft.Testing.Platform.
 Install the SDK selected by `global.json` and the .NET 10 SDK (or ASP.NET Core Runtime 10.0) to test both supported frameworks.
 The CLI import test uses Git on `PATH` to clone a temporary local wiki without contacting GitHub.
 From the repository root, run:
@@ -213,7 +236,7 @@ From the repository root, run:
 dotnet test --report-trx --minimum-expected-tests 1
 ```
 
-This runs both suites on .NET 10 and .NET 11 and writes reports under `TestResults`.
+This runs all three suites on .NET 10 and .NET 11 and writes reports under `TestResults`.
 To run one project and framework, use:
 
 ```shell

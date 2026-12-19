@@ -19,11 +19,21 @@ public void ConfigureServices(IServiceCollection services)
 }
 ```
 
-Alternatively you can instantiate your own Filesystem vault like so:
+To open a vault directly, pass its directory to `FromDirectory`. The provider watches for filesystem changes until you dispose it.
 ```csharp
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
 
-IVault vault = FileSystemVault.FromDirectory("/path/to/vault");
+using var vault = FileSystemVault.FromDirectory(new DirectoryInfo("/path/to/vault"));
+```
+
+For a one-time operation such as [[Library/Vault Archive Export|archive export]], you can disable the watcher. The provider indexes the paths when you open the vault and reads file contents on demand.
+
+```csharp
+using var vault = FileSystemVault.FromDirectory(
+    new DirectoryInfo("/path/to/vault"),
+    FileSystemVault.DefaultIgnoredFolders,
+    FileSystemVault.DefaultIgnoredFiles,
+    watchForChanges: false);
 ```
 
 ### Known Limitations (Potential future features?)

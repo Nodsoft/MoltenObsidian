@@ -39,6 +39,10 @@ All subsequent commands follow the conventional POSIX structure :
 moltenobsidian <command> [subcommand] [-a|--arguments [value]]  
 ```
 
+## Export an editable vault
+
+Use `moltenobsidian export archive --from-folder ./Vault -o Vault.zip` to create a copy you can open in Obsidian. See [[Tool/Vault Archives|Vault archives]] for remote sources, compressed TAR files and settings.
+
 ## Import a GitHub wiki
 
 Use the CLI to copy a wiki's pages and attachments into a local vault. Git must be on your `PATH`. For private repositories, configure Git credentials in advance because the clone runs without prompts.

@@ -40,10 +40,17 @@ public class HttpRemoteFile : IVaultFile
 	public string ContentType => _manifestFile.ContentType ?? "application/octet-stream";
 
 	/// <inheritdoc />
-	public async ValueTask<Stream> OpenReadAsync()
+	public ValueTask<Stream> OpenReadAsync() => OpenReadAsync(CancellationToken.None);
+
+	/// <summary>Opens the file and allows cancellation while waiting for HTTP response headers.</summary>
+	public async ValueTask<Stream> OpenReadAsync(CancellationToken ct)
 	{
 		HttpClient httpClient = ((HttpRemoteVault)Vault).HttpClient;
-		return await httpClient.GetStreamAsync(_manifestFile.Path);
+		// The manifest stores file names, so '#' and '%' must remain part of the name on the wire.
+		string[] segments = _manifestFile.Path.Split('/');
+		if (segments.Any(segment => segment is "" or "." or ".." || segment.Contains('\\')))
+			throw new InvalidDataException("Invalid relative file path in HTTP vault.");
+		return await httpClient.GetStreamAsync(string.Join('/', segments.Select(Uri.EscapeDataString)), ct);
 	}
 
 	/// <inheritdoc />

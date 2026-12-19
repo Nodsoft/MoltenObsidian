@@ -86,7 +86,7 @@ public sealed class GenerateStaticSiteCommandSettings : CommandSettings
         {
 	        if (!Uri.IsWellFormedUriString(RemoteManifestUrlString, UriKind.Absolute))
             {
-                return ValidationResult.Error($"The url {RemoteManifestUrlString} is not valid or is not an absolute path");
+                return ValidationResult.Error("The url is not valid or is not an absolute path");
             }
             
             RemoteManifestUri = new(RemoteManifestUrlString);
@@ -110,7 +110,8 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 {
     public override async Task<int> ExecuteAsync(CommandContext context, GenerateStaticSiteCommandSettings settings, CancellationToken ct)
 	{
-		IVault vault = await StaticSiteGenerator.CreateReadVaultAsync(settings);
+		await using var source = await StaticSiteGenerator.CreateReadVaultAsync(settings, ct);
+		IVault vault = source.Vault;
 		
 		if (settings.DebugMode)
         {
@@ -130,6 +131,10 @@ public sealed class GenerateStaticSite : AsyncCommand<GenerateStaticSiteCommandS
 		{
 			// Use the same selection for the outline, file list and exported assets on each rebuild.
 			var files = vault.Files.Where(pair => !StaticSiteGenerator.IsIgnored(pair.Key, ignoredFolders, ignoredFiles)).ToArray();
+			// Windows interprets a colon as an alternate data stream. Check only selected files, before downloading any.
+			if (OperatingSystem.IsWindows() && files.Any(pair => pair.Key.Contains(':')))
+				throw new InvalidDataException("Unsafe Windows output path. Exclude files containing a colon.");
+
 			if (settings.GenerateManifest)
 			{
 				await GenerateManifestCommand.GenerateManifestAsync(vault.Name, files.Select(pair => pair.Value), settings.OutputPath!,
