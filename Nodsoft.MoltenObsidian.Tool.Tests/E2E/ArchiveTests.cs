@@ -86,6 +86,25 @@ public sealed class ArchiveTests
 		await Assert.That(cli.ReadText("My Vault/Intro.md")).IsEqualTo(note);
 	}
 
+	/// <summary>Linked worktrees and submodules use regular files to point to their Git metadata.</summary>
+	[Test]
+	[Property("Description", "Local exports omit root and nested .git pointer files while preserving .gitignore, .gitmodules and the submodule's content.")]
+	public async Task FromFolder_ExcludesGitPointerFiles()
+	{
+		await using var cli = new CliWorkspace();
+		cli.WriteText("source/.git", "gitdir: /private/repo/.git/worktrees/notes\n");
+		cli.WriteText("source/.gitignore", "*.tmp\n");
+		cli.WriteText("source/.gitmodules", "[submodule \"Docs\"]\n\tpath = Docs\n");
+		cli.WriteText("source/Docs/.git", "gitdir: ../.git/modules/Docs\n");
+		cli.WriteText("source/Docs/Note.md", "# Welcome");
+
+		var result = await cli.RunAsync("export", "archive", "--from-folder", "source", "-o", "backup.zip");
+		await result.AssertSuccessAsync();
+		using var archive = ZipFile.OpenRead(cli.PathTo("backup.zip"));
+		await Assert.That(archive.Entries.Select(e => e.FullName)).IsEquivalentTo(
+			[".gitignore", ".gitmodules", "Docs/", "Docs/Note.md"]);
+	}
+
 	/// <summary>Explicitly allow replacement and omit plugin data regardless of case.</summary>
 	[Test]
 	[Property("Description", "A forced archive keeps a private Unix destination private and honors --exclude-obsidian even for mixed-case settings directories.")]

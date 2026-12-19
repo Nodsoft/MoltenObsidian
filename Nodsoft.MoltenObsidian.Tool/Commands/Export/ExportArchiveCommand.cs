@@ -177,10 +177,11 @@ public sealed class ExportArchiveCommand : AsyncCommand<ExportArchiveSettings>
 	{
 		// FileSystemVault builds the entire tree before filtering. Check links before it recurses.
 		RejectLinks(root);
-		var ignored = FileSystemVault.DefaultIgnoredFolders.ToHashSet(StringComparer.OrdinalIgnoreCase);
-		if (!excludeObsidian) ignored.Remove(".obsidian");
-		var vault = FileSystemVault.FromDirectory(root, ignored,
-			FileSystemVault.DefaultIgnoredFiles.ToHashSet(StringComparer.OrdinalIgnoreCase), watchForChanges: false);
+		var ignoredFolders = FileSystemVault.DefaultIgnoredFolders.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		if (!excludeObsidian) ignoredFolders.Remove(".obsidian");
+		var ignoredFiles = FileSystemVault.DefaultIgnoredFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		ignoredFiles.Add(".git"); // Linked worktrees and submodules use a pointer file.
+		var vault = FileSystemVault.FromDirectory(root, ignoredFolders, ignoredFiles, watchForChanges: false);
 		return new(vault, vault);
 
 		void RejectLinks(FileSystemInfo item)
