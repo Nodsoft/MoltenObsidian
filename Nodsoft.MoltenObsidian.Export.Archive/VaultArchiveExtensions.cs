@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text;
 using Nodsoft.MoltenObsidian.Vault;
 using SharpCompress.Compressors.ZStandard;
 
@@ -20,6 +21,9 @@ public enum VaultArchiveFormat
 /// <summary>Exports the original files and folders exposed by a vault.</summary>
 public static class VaultArchiveExtensions
 {
+	// In globalization-invariant mode Normalize can silently return its input unchanged.
+	private static readonly bool CanNormalize = "e\u0301".Normalize(NormalizationForm.FormC) == "\u00e9";
+
 	/// <summary>Writes an archive at the current position of a writable stream, leaving it open.</summary>
 	/// <remarks>
 	/// The entry list is captured before writing. File contents are read on demand.
@@ -134,7 +138,7 @@ public static class VaultArchiveExtensions
 	{
 		// Root can expose entries excluded from the provider's dictionaries.
 		SortedDictionary<string, IVaultFile?> entries = new(StringComparer.Ordinal);
-		Dictionary<string, string> paths = new(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, (string Path, bool IsFile)> paths = new(StringComparer.OrdinalIgnoreCase);
 		foreach (var path in vault.Folders.Keys)
 			Add(path, null);
 		foreach (var (path, file) in vault.Files)
@@ -144,6 +148,9 @@ public static class VaultArchiveExtensions
 		void Add(string path, IVaultFile? file)
 		{
 			ct.ThrowIfCancellationRequested();
+			if (!CanNormalize && !Ascii.IsValid(path))
+				throw new InvalidDataException("Non-ASCII archive paths require Unicode normalization. Enable .NET globalization support.");
+
 			foreach (var segment in path.Split('/'))
 			{
 				if (segment is "" or "." or ".." || segment.EndsWith(' ') || segment.EndsWith('.')
@@ -154,24 +161,23 @@ public static class VaultArchiveExtensions
 
 			// Track implied parent directories as well, even for flat custom providers.
 			for (int index = path.IndexOf('/'); index >= 0; index = path.IndexOf('/', index + 1))
-			{
-				string parent = path[..index];
-				CheckSpelling(parent);
-				if (entries.TryGetValue(parent, out var ancestor) && ancestor is not null)
-					throw new InvalidDataException($"A file conflicts with directory '{parent}'.");
-			}
+				TrackPath(path[..index], isFile: false);
 
-			if (file is not null && paths.ContainsKey(path))
-				throw new InvalidDataException($"Conflicting archive path '{path}'.");
-			CheckSpelling(path);
+			TrackPath(path, isFile: file is not null);
 			if (!entries.TryAdd(path, file))
 				throw new InvalidDataException($"Duplicate archive path '{path}'.");
 		}
 
-		void CheckSpelling(string path)
+		void TrackPath(string path, bool isFile)
 		{
-			if (!paths.TryAdd(path, path) && paths[path] != path)
-				throw new InvalidDataException($"Conflicting archive paths '{paths[path]}' and '{path}'.");
+			// Use NFC only for collision detection. Archive entries keep their original spelling.
+			string key = path.Normalize(NormalizationForm.FormC);
+			if (paths.TryAdd(key, (path, isFile))) return;
+			var previous = paths[key];
+			if (previous.Path != path)
+				throw new InvalidDataException($"Conflicting archive paths '{previous.Path}' and '{path}'.");
+			if (previous.IsFile || isFile)
+				throw new InvalidDataException($"A file conflicts with directory '{path}'.");
 		}
 	}
 

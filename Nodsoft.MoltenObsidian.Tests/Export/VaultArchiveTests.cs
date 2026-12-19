@@ -246,6 +246,56 @@ public sealed class VaultArchiveTests
 		await Assert.That(output.Length).IsEqualTo(0);
 	}
 
+	/// <summary>Flat providers can imply a folder without listing it in the folder dictionary.</summary>
+	[Test]
+	[Property("Description", "Canonically equivalent filenames, implied folders and file/folder conflicts fail in either input order before writing any bytes.")]
+	[Arguments("Caf\u00E9.md", "Cafe\u0301.md")]
+	[Arguments("CAF\u00C9.md", "Cafe\u0301.md")]
+	[Arguments("Caf\u00E9/one.md", "Cafe\u0301/two.md")]
+	[Arguments("Caf\u00E9", "Cafe\u0301/child.md")]
+	[Arguments("Cafe\u0301", "Cafe\u0301/child.md")]
+	public async Task Unicode_RejectsConflictingPathsBeforeWriting(string first, string second)
+	{
+		using var client = new HttpClient();
+		foreach (var (a, b) in new[] { (first, second), (second, first) })
+		{
+			RemoteVaultManifest manifest = new() { Files = [new() { Path = a }, new() { Path = b }] };
+			var vault = new FlatVault(HttpRemoteVault.FromManifest(manifest, client));
+			using var output = new MemoryStream();
+			await Assert.That(() => vault.ExportArchiveAsync(output)).ThrowsExactly<InvalidDataException>();
+			await Assert.That(output.Length).IsEqualTo(0);
+		}
+	}
+
+	private sealed class FlatVault(IVault source) : IVault
+	{
+		public string Name => source.Name;
+		public IVaultFolder Root => source.Root;
+		public IReadOnlyDictionary<string, IVaultFile> Files => source.Files;
+		public IReadOnlyDictionary<string, IVaultNote> Notes => source.Notes;
+		public IReadOnlyDictionary<string, IVaultFolder> Folders { get; } = new Dictionary<string, IVaultFolder>();
+		public event IVault.VaultUpdateEventHandler VaultUpdate
+		{
+			add => source.VaultUpdate += value;
+			remove => source.VaultUpdate -= value;
+		}
+	}
+
+	/// <summary>Only the comparison keys should change during normalization.</summary>
+	[Test]
+	[Property("Description", "A nonconflicting decomposed folder and filename retain the provider's original Unicode spelling in the archive.")]
+	[Arguments(VaultArchiveFormat.Zip)]
+	[Arguments(VaultArchiveFormat.TarGZip)]
+	public async Task Unicode_PreservesDecomposedPaths(VaultArchiveFormat format)
+	{
+		const string folder = "Cafe\u0301/";
+		const string path = folder + "Re\u0301sume\u0301.md";
+		var vault = new InMemoryVault("Unicode");
+		await vault.WriteNoteAsync(path, "Text"u8.ToArray());
+		var files = Read(await vault.ExportArchiveBytesAsync(format), format);
+		await Assert.That(files.Keys.SequenceEqual([folder, path], StringComparer.Ordinal)).IsTrue();
+	}
+
 	/// <summary>Reject cancellation before writing the first header.</summary>
 	[Test]
 	[Property("Description", "Pre-cancellation leaves the destination empty and available to the caller.")]
