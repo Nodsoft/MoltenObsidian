@@ -25,6 +25,8 @@ The CLI creates private temporary files and new archives. On Unix, only the owne
 
 Specify exactly one source. Local exports include `.obsidian` by default and retain the other filesystem exclusions (`.git`, `.vs`, `.vscode`, `node_modules`, `.DS_Store` and `moltenobsidian.manifest.json`).
 
+Local exports index the vault once without watching for changes. Avoid editing files during the export because the CLI reads their contents as it writes the archive. The CLI rejects file or folder names that collide after Unicode normalization and case-insensitive comparison.
+
 For faster Zstandard exports, use a negative level such as `--zstd-level=-3`. Higher positive levels can reduce archive size at the cost of more time and memory, especially at levels 20–22. To extract `Notes.tar.zst`, run `tar -xf Notes.tar.zst` in an empty directory with a Zstandard-capable version of `tar`. Some installations also require the `zstd` executable.
 
 Remote archives include only files listed in the manifest. The default manifest omits `.obsidian`. To include settings for a trusted private destination, generate the manifest with the following replacement folder exclusions. Make sure the files themselves are available beside the manifest.
