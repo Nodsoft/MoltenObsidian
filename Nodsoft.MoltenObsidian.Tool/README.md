@@ -58,12 +58,14 @@ moltenobsidian export archive --from-url ftps://example.com/docs/index.json --fo
 | Option | Behaviour |
 | --- | --- |
 | `--from-folder <FOLDER>` | Local vault. A settings directory is optional. Symbolic links and junctions are rejected. |
-| `--from-url <URL>` | Full HTTP, HTTPS, FTP or FTPS manifest URL. Files are relative to its directory. |
+| `--from-url <URL>` | Full HTTP, HTTPS, FTP or FTPS manifest URL. Files are relative to the manifest directory after any HTTP redirects. |
 | `-o`, `--output <FILE>` | Required file in an existing directory outside the source vault. |
 | `--format <FORMAT>` | `zip`, `tar.gz`, `tar.bz2` or `tar.zst`. A filename with no extension gains the chosen suffix, defaulting to `.zip`. An explicit suffix must match. |
 | `--zstd-level <LEVEL>` | Only for `tar.zst`. Accepts integers from `-131072` to `22`. Omit this option or pass `0` for the default level of `3`. |
 | `--exclude-obsidian` | Omit Obsidian settings and plugins. Use this when sharing a vault that contains private plugin data. |
 | `-f`, `--force` | Replace an existing file after the new archive succeeds. |
+
+The CLI creates private temporary files and new archives. On Unix, only the owner can read or write them. A forced replacement retains any stricter owner permissions. On Windows, a replacement keeps the existing file's access control list.
 
 Specify exactly one source. Local exports include `.obsidian` by default and retain the other filesystem exclusions (`.git`, `.vs`, `.vscode`, `node_modules`, `.DS_Store` and `moltenobsidian.manifest.json`).
 
@@ -107,7 +109,7 @@ moltenobsidian import ghwiki https://github.com/owner/project/wiki --obsidian-li
 ## Vault Manifest management
 
 ### Premise
-Some remote vaults do not support directory listing. As such, one efficient way we've overcome this issue is by creating a conventional file called a Vault Manifest, tasked with listing all files in a vault, along with the path, size, SHA256 checksum, and any frontmatter associated within the file.
+A vault manifest lists files for clients that cannot browse the remote directory. Each entry reserves `path`, `size`, `hash` (SHA-256) and `contentType`. The generator copies other frontmatter fields into the entry and ignores reserved names regardless of case. The note itself keeps all its frontmatter. Regenerate older manifests if a frontmatter field conflicted with a generated value.
 
 This is a process that is fully automated using the CLI Tool, and that we plan to also export to a GitHub Actions CI step in the near future.
 

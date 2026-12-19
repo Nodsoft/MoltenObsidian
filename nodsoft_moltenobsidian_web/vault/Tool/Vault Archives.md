@@ -14,12 +14,14 @@ moltenobsidian export archive --from-url ftps://example.com/docs/index.json --fo
 | Option | Behaviour |
 | --- | --- |
 | `--from-folder <FOLDER>` | Local vault. A settings directory is optional. Symbolic links and junctions are rejected. |
-| `--from-url <URL>` | Full HTTP, HTTPS, FTP or FTPS manifest URL. Files are relative to its directory. |
+| `--from-url <URL>` | Full HTTP, HTTPS, FTP or FTPS manifest URL. Files are relative to the manifest directory after any HTTP redirects. |
 | `-o`, `--output <FILE>` | Required file in an existing directory outside the source vault. |
 | `--format <FORMAT>` | `zip`, `tar.gz`, `tar.bz2` or `tar.zst`. A filename with no extension gains the chosen suffix, defaulting to `.zip`. An explicit suffix must match. |
 | `--zstd-level <LEVEL>` | Only for `tar.zst`. Accepts integers from `-131072` to `22`. Omit this option or pass `0` for the default level of `3`. |
 | `--exclude-obsidian` | Omit Obsidian settings and plugins. Use this when sharing a vault that contains private plugin data. |
 | `-f`, `--force` | Replace an existing file after the new archive succeeds. |
+
+The CLI creates private temporary files and new archives. On Unix, only the owner can read or write them. A forced replacement retains any stricter owner permissions. On Windows, a replacement keeps the existing file's access control list.
 
 Specify exactly one source. Local exports include `.obsidian` by default and retain the other filesystem exclusions (`.git`, `.vs`, `.vscode`, `node_modules`, `.DS_Store` and `moltenobsidian.manifest.json`).
 
