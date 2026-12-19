@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -87,15 +88,18 @@ public sealed class ArchiveTests
 
 	/// <summary>Explicitly allow replacement and omit plugin data regardless of case.</summary>
 	[Test]
-	[Property("Description", "A forced archive replaces the previous output only on success and honors --exclude-obsidian even for mixed-case settings directories.")]
+	[Property("Description", "A forced archive keeps a private Unix destination private and honors --exclude-obsidian even for mixed-case settings directories.")]
 	public async Task Force_OverwritesWithoutSettings()
 	{
 		await using var cli = new CliWorkspace();
 		cli.WriteText("source/.Obsidian/plugins/plugin/data.json", "private");
 		cli.WriteText("source/Note.md", "# Hello");
 		cli.WriteText("out.zip", "original");
+		const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+		if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(cli.PathTo("out.zip"), ownerOnly);
 		var result = await cli.RunAsync("export", "archive", "--from-folder", "source", "--exclude-obsidian", "-f", "-o", "out.zip");
 		await result.AssertSuccessAsync();
+		if (!OperatingSystem.IsWindows()) await Assert.That(File.GetUnixFileMode(cli.PathTo("out.zip"))).IsEqualTo(ownerOnly);
 		await Assert.That(result.StdOut).Contains("Archiving 1 file...");
 		await Assert.That(result.StdOut).Contains("Exported 1 file (");
 		using var zip = ZipFile.OpenRead(cli.PathTo("out.zip"));
@@ -161,6 +165,32 @@ public sealed class ArchiveTests
 		using var zip = ZipFile.OpenRead(cli.PathTo("remote.zip"));
 		await Assert.That(zip.Entries.Select(e => e.FullName)).IsEquivalentTo(["Notes/", path]);
 		await Assert.That(Encoding.UTF8.GetString(Read(zip, path))).IsEqualTo("Quick [[link]]");
+	}
+
+	/// <summary>Follow the manifest redirect even when the old location serves a valid but stale file.</summary>
+	[Test]
+	[Property("Description", "HTTP export downloads each file once from the redirected manifest directory, even without a size or hash.")]
+	public async Task Http_ResolvesFilesRelativeToRedirectedManifest()
+	{
+		await using var cli = new CliWorkspace();
+		await using var server = CreateServer();
+		ConcurrentQueue<string> requests = new();
+		server.Use(async (context, next) =>
+		{
+			requests.Enqueue(context.Request.Path.ToString());
+			await next(context);
+		});
+		server.MapGet("/current.json", () => Results.Redirect("/v2/manifest.json"));
+		server.MapGet("/v2/manifest.json", () => Results.Json(new { files = new[] { new { path = "Note.md" } } }));
+		server.MapGet("/Note.md", () => Results.Text("stale"));
+		server.MapGet("/v2/Note.md", () => Results.Text("current"));
+		await server.StartAsync(TestContext.Current!.Execution.CancellationToken);
+
+		var result = await cli.RunAsync("export", "archive", "--from-url", server.Urls.Single() + "/current.json", "-o", "out.zip");
+		await result.AssertSuccessAsync();
+		using var zip = ZipFile.OpenRead(cli.PathTo("out.zip"));
+		await Assert.That(Encoding.UTF8.GetString(Read(zip, "Note.md"))).IsEqualTo("current");
+		await Assert.That(requests.SequenceEqual(["/current.json", "/v2/manifest.json", "/v2/Note.md"])).IsTrue();
 	}
 
 	/// <summary>Remote archives can contain settings and omit optional metadata.</summary>

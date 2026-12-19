@@ -89,8 +89,10 @@ public sealed class StaticSiteTests
 
 	/// <summary>Consume the manifest command's output over HTTP and skip ignored files before downloading them.</summary>
 	[Test]
-	[Property("Description", "HTTP export resolves notes and attachments relative to a generated manifest, skips the ignored note and preserves the downloaded binary data.")]
-	public async Task FromUrl_ExportsRemoteNotesAndAttachments()
+	[Property("Description", "HTTP export resolves notes and attachments relative to a direct or redirected manifest, skips the ignored note and preserves the binary data.")]
+	[Arguments("/vault/" + Manifest)]
+	[Arguments("/current.json")]
+	public async Task FromUrl_ExportsRemoteNotesAndAttachments(string manifestPath)
 	{
 		await using var cli = new CliWorkspace();
 		byte[] image = [0, 128, 255];
@@ -102,13 +104,14 @@ public sealed class StaticSiteTests
 
 		// Serve the original files below a path prefix. A request for Hidden.md would return 404.
 		await using var app = CreateServer();
+		app.MapGet("/current.json", () => Results.Redirect($"/vault/{Manifest}"));
 		app.MapGet($"/vault/{Manifest}", () => Results.File(cli.PathTo($"vault/{Manifest}"), "application/json"));
 		app.MapGet("/vault/Docs/Remote note.md", () => Results.File(cli.PathTo("vault/Docs/Remote note.md")));
 		app.MapGet("/vault/file.bin", () => Results.File(cli.PathTo("vault/file.bin")));
 		await app.StartAsync(TestContext.Current!.Execution.CancellationToken);
 
 		cli.CreateDirectory("site");
-		var result = await cli.RunAsync("ssg", "generate", "--from-url", $"{app.Urls.Single()}/vault/{Manifest}",
+		var result = await cli.RunAsync("ssg", "generate", "--from-url", app.Urls.Single() + manifestPath,
 			"--ignored-files", "Hidden.md", "-o", "site");
 
 		await result.AssertSuccessAsync();

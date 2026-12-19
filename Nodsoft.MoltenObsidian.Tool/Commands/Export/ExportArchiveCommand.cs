@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using JetBrains.Annotations;
 using Nodsoft.MoltenObsidian.Export.Archive;
 using Nodsoft.MoltenObsidian.Tool.Services;
@@ -191,13 +193,40 @@ public sealed class ExportArchiveCommand : AsyncCommand<ExportArchiveSettings>
 		}
 	}
 
+	// Set permissions at creation so even a partial archive is private in a shared directory.
+	private static FileStream CreatePrivateArchive(string path)
+	{
+		const int bufferSize = 65536;
+		if (OperatingSystem.IsWindows())
+		{
+			using var identity = WindowsIdentity.GetCurrent();
+			var owner = identity.User ?? throw new UnauthorizedAccessException("Cannot identify the archive owner.");
+			var security = new FileSecurity();
+			security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+			security.AddAccessRule(new FileSystemAccessRule(owner, FileSystemRights.FullControl, AccessControlType.Allow));
+			return new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None,
+				bufferSize, FileOptions.Asynchronous, security);
+		}
+
+		return new FileStream(path, new FileStreamOptions
+		{
+			Mode = FileMode.CreateNew,
+			Access = FileAccess.Write,
+			Share = FileShare.None,
+			BufferSize = bufferSize,
+			Options = FileOptions.Asynchronous,
+			UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+		});
+	}
+
 	internal static async Task<long> WriteArchiveAsync(IVault vault, ExportArchiveSettings settings, CancellationToken ct)
 	{
 		string path = Path.Join(settings.Destination.DirectoryName, Path.GetRandomFileName());
+		string destination = settings.Destination.FullName;
 		FileStream output;
 		try
 		{
-			output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
+			output = CreatePrivateArchive(path);
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
@@ -206,6 +235,7 @@ public sealed class ExportArchiveCommand : AsyncCommand<ExportArchiveSettings>
 		try
 		{
 			long size;
+			bool replace;
 			await using (output)
 			{
 				if (settings.ParsedZstdLevel is int level)
@@ -214,11 +244,23 @@ public sealed class ExportArchiveCommand : AsyncCommand<ExportArchiveSettings>
 					await vault.ExportArchiveAsync(output, settings.ArchiveFormat, ct);
 				await output.FlushAsync(ct);
 				size = output.Length;
+				replace = settings.Force && File.Exists(destination);
+				if (replace && !OperatingSystem.IsWindows())
+				{
+					// Unix rename retains the new inode's mode. Honor stricter permissions on
+					// the previous archive without granting anything masked out at creation.
+					var mode = File.GetUnixFileMode(output.SafeFileHandle);
+					var restricted = mode & File.GetUnixFileMode(destination);
+					if (restricted != mode) File.SetUnixFileMode(output.SafeFileHandle, restricted);
+				}
 			}
 			ct.ThrowIfCancellationRequested();
 			try
 			{
-				File.Move(path, settings.Destination.FullName, settings.Force);
+				if (replace)
+					File.Replace(path, destination, destinationBackupFileName: null); // Preserves the destination DACL on Windows.
+				else
+					File.Move(path, destination);
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 			{

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -34,13 +35,55 @@ public sealed class ManifestTests
 		await Assert.That(entry.GetProperty("title").GetString()).IsEqualTo("Café");
 		await AssertFileAsync(entry, note, "text/markdown");
 		await AssertFileAsync(files["photo.png"], image, "image/png");
+	}
 
-		static async Task AssertFileAsync(JsonElement file, byte[] bytes, string contentType)
+	private static async Task AssertFileAsync(JsonElement file, byte[] bytes, string contentType)
+	{
+		await Assert.That(file.GetProperty("size").GetInt64()).IsEqualTo(bytes.LongLength);
+		await Assert.That(file.GetProperty("hash").GetString()).IsEqualTo(Convert.ToBase64String(SHA256.HashData(bytes)));
+		await Assert.That(file.GetProperty("contentType").GetString()).IsEqualTo(contentType);
+	}
+
+	/// <summary>Consume the generated manifest through the archive command's case-insensitive HTTP reader.</summary>
+	[Test]
+	[Property("Description", "Frontmatter cannot override generated manifest fields. HTTP export preserves the original YAML and rejects a later same-size edit.")]
+	public async Task Frontmatter_ReservedKeysCannotOverrideIntegrity()
+	{
+		await using var cli = new CliWorkspace();
+		byte[] note = "---\nPaTh: Other.md\nsize: large\nhAsH: draft\nCONTENTTYPE: text/plain\ntitle: Guide\n---\n# Original"u8.ToArray();
+		cli.WriteBytes("vault/Guide.md", note);
+		var generate = await cli.RunAsync("manifest", "generate", "vault", "--force");
+		await generate.AssertSuccessAsync();
+
+		var entry = JsonElement.Parse(cli.ReadText($"vault/{Manifest}")).GetProperty("files").EnumerateArray().Single();
+		await Assert.That(entry.EnumerateObject().Select(p => p.Name)).IsEquivalentTo(["path", "size", "hash", "contentType", "title"]);
+		await Assert.That(entry.GetProperty("title").GetString()).IsEqualTo("Guide");
+		await Assert.That(entry.GetProperty("path").GetString()).IsEqualTo("Guide.md");
+		await AssertFileAsync(entry, note, "text/markdown");
+
+		var builder = WebApplication.CreateSlimBuilder();
+		builder.WebHost.UseUrls("http://127.0.0.1:0");
+		builder.Logging.ClearProviders();
+		await using var server = builder.Build();
+		server.MapGet($"/{Manifest}", () => Results.File(cli.PathTo($"vault/{Manifest}")));
+		server.MapGet("/Guide.md", () => Results.File(cli.PathTo("vault/Guide.md")));
+		await server.StartAsync(TestContext.Current!.Execution.CancellationToken);
+		string url = $"{server.Urls.Single()}/{Manifest}";
+		var export = await cli.RunAsync("export", "archive", "--from-url", url, "-o", "vault.zip");
+		await export.AssertSuccessAsync();
+		using (var zip = ZipFile.OpenRead(cli.PathTo("vault.zip")))
+		using (var stream = zip.GetEntry("Guide.md")!.Open())
+		using (var extracted = new MemoryStream())
 		{
-			await Assert.That(file.GetProperty("size").GetInt64()).IsEqualTo(bytes.LongLength);
-			await Assert.That(file.GetProperty("hash").GetString()).IsEqualTo(Convert.ToBase64String(SHA256.HashData(bytes)));
-			await Assert.That(file.GetProperty("contentType").GetString()).IsEqualTo(contentType);
+			stream.CopyTo(extracted);
+			await Assert.That(extracted.ToArray().SequenceEqual(note)).IsTrue();
 		}
+
+		note[^1] = (byte)'!';
+		cli.WriteBytes("vault/Guide.md", note);
+		var changed = await cli.RunAsync("export", "archive", "--from-url", url, "-o", "changed.zip");
+		await changed.AssertFailureAsync("SHA-256 mismatch");
+		await Assert.That(File.Exists(cli.PathTo("changed.zip"))).IsFalse();
 	}
 
 	/// <summary>Each note gets a separate outline keyed by its full path, even when names repeat.</summary>

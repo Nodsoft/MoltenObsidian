@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Nodsoft.MoltenObsidian.Export.Archive;
 using Nodsoft.MoltenObsidian.Tool.Commands.Export;
 using Nodsoft.MoltenObsidian.Tool.Services;
@@ -51,6 +53,61 @@ public sealed class ArchiveCommandTests
 		await Assert.That(settings.ParsedZstdLevel).IsEqualTo(level);
 	}
 
+	/// <summary>Inspect the published file after both first creation and forced replacement.</summary>
+	[Test]
+	[Property("Description", "New archives are private, and forced replacements preserve a restricted destination even in a shared directory.")]
+	public async Task Publication_ProtectsArchivePermissions()
+	{
+		await using var cli = new CliWorkspace();
+		cli.WriteText("source/Note.md", "private");
+		var destination = new FileInfo(cli.PathTo("backup.zip"));
+		var first = await cli.RunAsync("export", "archive", "--from-folder", "source", "-o", "backup.zip");
+		await first.AssertSuccessAsync();
+		await AssertPrivateAsync(destination);
+
+		string? originalAcl = null;
+		if (OperatingSystem.IsWindows())
+		{
+			// A custom protected DACL distinguishes preservation from creating another owner-only file.
+			var security = destination.GetAccessControl();
+			security.AddAccessRule(new FileSystemAccessRule(
+				new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.Read, AccessControlType.Allow));
+			destination.SetAccessControl(security);
+			originalAcl = destination.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+		}
+		else
+		{
+			File.SetUnixFileMode(destination.FullName, UnixFileMode.UserRead);
+		}
+
+		cli.WriteText("source/Note.md", "updated");
+		var replace = await cli.RunAsync("export", "archive", "--from-folder", "source", "-o", "backup.zip", "--force");
+		await replace.AssertSuccessAsync();
+		if (OperatingSystem.IsWindows())
+			await Assert.That(destination.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access)).IsEqualTo(originalAcl);
+		else
+			await Assert.That(File.GetUnixFileMode(destination.FullName)).IsEqualTo(UnixFileMode.UserRead);
+		using var archive = System.IO.Compression.ZipFile.OpenRead(destination.FullName);
+		using var note = new StreamReader(archive.GetEntry("Note.md")!.Open());
+		await Assert.That(note.ReadToEnd()).IsEqualTo("updated");
+	}
+
+	private static async Task AssertPrivateAsync(FileInfo file)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			const UnixFileMode allowed = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+			await Assert.That(File.GetUnixFileMode(file.FullName) & ~allowed).IsEqualTo(UnixFileMode.None);
+			return;
+		}
+
+		using var identity = WindowsIdentity.GetCurrent();
+		var security = file.GetAccessControl();
+		await Assert.That(security.AreAccessRulesProtected).IsTrue();
+		var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>();
+		await Assert.That(rules.Single().IdentityReference).IsEqualTo(identity.User);
+	}
+
 	/// <summary>Check publication and cleanup even if the operation is cancelled after validation.</summary>
 	[Test]
 	[Property("Description", "An interrupted forced replacement leaves the original output intact and removes all temporary sibling files.")]
@@ -92,7 +149,7 @@ public sealed class ArchiveCommandTests
 
 	/// <summary>Cancel a transfer before the remote server sends any data.</summary>
 	[Test]
-	[Property("Description", "Cancellation while waiting for HTTP headers aborts the request and deletes the temporary archive.")]
+	[Property("Description", "The in-progress archive is owner-only while waiting for HTTP headers and cancellation deletes it.")]
 	public async Task Cancellation_InterruptsPendingRemoteOpen()
 	{
 		await using var cli = new CliWorkspace();
@@ -118,7 +175,14 @@ public sealed class ArchiveCommandTests
 		var vault = new VerifiedVault(source.Vault, source.Manifest!, cts.Token);
 		var export = ExportArchiveCommand.WriteArchiveAsync(vault, settings, cts.Token);
 		await opening.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
-		await cts.CancelAsync();
+		try
+		{
+			await AssertPrivateAsync(cli.Root.EnumerateFiles().Single());
+		}
+		finally
+		{
+			await cts.CancelAsync();
+		}
 		await Assert.That(async () => await export.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None))
 			.Throws<OperationCanceledException>();
 		await Assert.That(cli.Files()).IsEmpty();

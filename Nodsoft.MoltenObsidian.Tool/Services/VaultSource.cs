@@ -38,16 +38,35 @@ internal sealed class VaultSource(IVault vault, IDisposable owner, RemoteVaultMa
 
 	private static async Task<VaultSource> OpenHttpAsync(Uri uri, bool excludeObsidian, CancellationToken ct)
 	{
-		HttpClient client = new() { BaseAddress = new(uri, ".") };
+		// The vault needs the final manifest directory as its base address. Share connections
+		// and cookies while keeping the vault client unused until that address is known.
+		ManifestHttpHandler handler = new();
+		HttpClient client = new(handler);
 		try
 		{
-			var manifest = PrepareManifest(await client.GetFromJsonAsync<RemoteVaultManifest>(uri, ManifestOptions, ct), excludeObsidian);
+			using HttpClient loader = new(handler, disposeHandler: false);
+			var manifest = PrepareManifest(await loader.GetFromJsonAsync<RemoteVaultManifest>(uri, ManifestOptions, ct), excludeObsidian);
+			client.BaseAddress = new(handler.ManifestUri ?? uri, ".");
 			return new(HttpRemoteVault.FromManifest(manifest, client), client, manifest);
 		}
 		catch
 		{
 			client.Dispose();
 			throw;
+		}
+	}
+
+	// Capture the first response's final URI while retaining GetFromJsonAsync's streaming,
+	// timeout and response-size checks. Later file redirects must not change the vault root.
+	private sealed class ManifestHttpHandler : HttpClientHandler
+	{
+		public Uri? ManifestUri { get; private set; }
+
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+		{
+			var response = await base.SendAsync(request, ct);
+			ManifestUri ??= response.RequestMessage?.RequestUri;
+			return response;
 		}
 	}
 

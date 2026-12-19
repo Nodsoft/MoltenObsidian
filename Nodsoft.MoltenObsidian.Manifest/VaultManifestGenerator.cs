@@ -9,6 +9,12 @@ namespace Nodsoft.MoltenObsidian.Manifest;
 /// </summary>
 public static class VaultManifestGenerator
 {
+	// JsonExtensionData writes frontmatter alongside these fields. Web clients match their names case-insensitively.
+	private static readonly HashSet<string> ReservedFileProperties = new(StringComparer.OrdinalIgnoreCase)
+	{
+		nameof(ManifestFile.Path), nameof(ManifestFile.Size), nameof(ManifestFile.Hash), nameof(ManifestFile.ContentType)
+	};
+
 	/// <summary>
 	/// Generates a manifest without page trees.
 	/// </summary>
@@ -69,7 +75,7 @@ public static class VaultManifestGenerator
 		if (file is IVaultNote note)
 		{
 			ObsidianText document = await note.ReadDocumentAsync(ct);
-			metadata = document.Frontmatter;
+			metadata = document.Frontmatter?.Where(static pair => !ReservedFileProperties.Contains(pair.Key)).ToDictionary() ?? [];
 			pageTrees?.Add(file.Path, document.GetPageTree());
 		}
 		else
