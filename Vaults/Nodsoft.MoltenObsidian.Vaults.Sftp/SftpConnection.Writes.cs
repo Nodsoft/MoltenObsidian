@@ -56,7 +56,7 @@ internal sealed partial class SftpConnection
 		return result;
 	}
 
-	public async ValueTask CreateDirectoriesAsync(string path, List<string> created)
+	public async ValueTask CreateDirectoriesAsync(string path, Func<string, bool> isIndexed, List<string> created)
 	{
 		if ((await InspectAsync("").ConfigureAwait(false))?.FileType != UnixFileType.Directory)
 			throw new DirectoryNotFoundException("The SFTP vault root does not exist.");
@@ -73,6 +73,9 @@ internal sealed partial class SftpConnection
 			}
 			else if (attributes.FileType != UnixFileType.Directory)
 				throw new InvalidOperationException($"A file already exists at '{current}'.");
+			// A case-insensitive server can resolve an alias that READDIR never listed.
+			else if (!isIndexed(current))
+				throw new InvalidOperationException($"Directory '{current}' is not indexed under this spelling. Check the path or reopen the vault.");
 		}
 	}
 
@@ -108,7 +111,8 @@ internal sealed partial class SftpConnection
 		string temporary = sibling + ".tmp";
 		string backup = sibling + ".bak";
 		var options = new FileOpenOptions();
-		if (original is not null) options.CreatePermissions = original.Permissions;
+		// The server may assign a different default group. Keep the upload private until it is set.
+		if (original is not null) options.CreatePermissions = UnixFilePermissions.UserRead | UnixFilePermissions.UserWrite;
 		SftpFile upload = await _client.CreateNewFileAsync(_root + temporary, FileAccess.Write, options, ct)
 			.ConfigureAwait(false);
 		try
@@ -116,12 +120,18 @@ internal sealed partial class SftpConnection
 			using (upload)
 			{
 				await content.CopyToAsync(upload, ct).ConfigureAwait(false);
+				if (original is not null)
+					await RestoreAccessAsync(upload, original, ct).ConfigureAwait(false);
 				await upload.CloseAsync(ct).ConfigureAwait(false);
 			}
 			var target = await InspectAsync(path, ct).ConfigureAwait(false);
 			var staged = await StatAsync(_root + temporary, ct).ConfigureAwait(false);
 			if (original?.FileType != target?.FileType || staged?.FileType != UnixFileType.RegularFile)
 				throw new IOException($"The remote files changed during upload to '{path}'.");
+			// Verify the effective access after close. Some servers acknowledge but ignore FSETSTAT.
+			if (original is not null && (staged.Permissions != original.Permissions || staged.Gid != original.Gid ||
+				target!.Permissions != original.Permissions || target.Gid != original.Gid))
+				throw new IOException("Could not preserve the SFTP file's permissions and group.");
 			ct.ThrowIfCancellationRequested();
 			if (original is not null)
 				await RenameAsync(path, backup).ConfigureAwait(false);
@@ -143,6 +153,21 @@ internal sealed partial class SftpConnection
 		}
 		if (original is not null)
 			await TryDeleteAsync(backup, directory: false).ConfigureAwait(false);
+	}
+
+	private static async ValueTask RestoreAccessAsync(SftpFile upload, FileEntryAttributes original, CancellationToken ct)
+	{
+		var staged = await upload.GetAttributesAsync(ct).ConfigureAwait(false);
+		if (staged.Gid != original.Gid)
+		{
+			// SFTP v3 sends UID and GID together. Keep the uploader's UID when changing the group.
+			await upload.SetAttributesAsync(ids: (staged.Uid, original.Gid), cancellationToken: ct).ConfigureAwait(false);
+			staged = await upload.GetAttributesAsync(ct).ConfigureAwait(false);
+			if (staged.Gid != original.Gid)
+				throw new IOException("Could not preserve the SFTP file's group.");
+		}
+		if (staged.Permissions != original.Permissions)
+			await upload.SetAttributesAsync(permissions: original.Permissions, cancellationToken: ct).ConfigureAwait(false);
 	}
 
 	// Never mask the primary failure or recursively delete an item another writer may have populated.

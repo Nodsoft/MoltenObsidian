@@ -19,12 +19,45 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 	/// <inheritdoc />
 	public override event IVault.VaultUpdateEventHandler? VaultUpdate;
 
-	private async ValueTask NotifyAsync(UpdateType type, IVaultEntity entity)
+	private readonly record struct Notification(IVault.VaultUpdateEventHandler Handlers, VaultUpdateEventArgs Args, NotificationBatch Batch);
+	private readonly Queue<Notification> _notifications = [];
+	private readonly AsyncLocal<NotificationBatch?> _dispatching = new();
+
+	// A top-level write waits for its own notifications and any writes made by its subscribers.
+	// A nested write must return to the subscriber before the next notification can run.
+	private sealed class NotificationBatch
 	{
-		if (VaultUpdate is not { } subscribers) return;
-		VaultUpdateEventArgs args = new(type, entity);
-		foreach (var handler in Delegate.EnumerateInvocationList(subscribers))
-			await handler(this, args).ConfigureAwait(false);
+		public readonly TaskCompletionSource Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public int Pending;
+		public Exception? Error;
+	}
+
+	private async Task DispatchAsync()
+	{
+		while (true)
+		{
+			// Leave the current item at the head so enqueuing writers know a dispatcher is active.
+			Notification current;
+			lock (_notifications) current = _notifications.Peek();
+			var batch = current.Batch;
+			_dispatching.Value = batch;
+			foreach (var handler in Delegate.EnumerateInvocationList(current.Handlers))
+			{
+				try { await handler(this, current.Args).ConfigureAwait(false); }
+				catch (Exception error) { batch.Error ??= error; }
+			}
+			_dispatching.Value = null;
+			lock (_notifications)
+			{
+				_notifications.Dequeue();
+				if (--batch.Pending == 0)
+				{
+					if (batch.Error is { } error) batch.Completion.SetException(error);
+					else batch.Completion.SetResult();
+				}
+				if (_notifications.Count == 0) return;
+			}
+		}
 	}
 
 	/// <summary>Scans an existing directory and creates an initial manifest only if the directory is empty.</summary>
@@ -67,35 +100,55 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 		}
 	}
 
-	// Serialize the remote change and its matching index update. Event handlers may themselves write.
-	private async ValueTask<T> MutateAsync<T>(Func<ValueTask<(T Entity, UpdateType? Change)>> operation) where T : IVaultEntity
+	// Collect changes while holding the mutation gate, including any successful parts of a failed delete.
+	private async ValueTask<T> MutateAsync<T>(Func<List<VaultUpdateEventArgs>, ValueTask<T>> operation) where T : IVaultEntity
 	{
+		List<VaultUpdateEventArgs> changes = [];
 		await _mutations.WaitAsync().ConfigureAwait(false);
-		(T Entity, UpdateType? Change) result;
 		try
 		{
-			result = await _sftp.ExecuteAsync(operation).ConfigureAwait(false);
+			return await _sftp.ExecuteAsync(() => operation(changes)).ConfigureAwait(false);
 		}
 		finally
 		{
-			_mutations.Release();
+			bool startDispatcher = false;
+			Task delivery = Task.CompletedTask;
+			lock (_notifications)
+			{
+				if (changes.Count > 0 && VaultUpdate is { } handlers)
+				{
+					startDispatcher = _notifications.Count == 0;
+					var batch = _dispatching.Value;
+					if (batch is null || batch.Pending == 0)
+					{
+						batch = new();
+						delivery = batch.Completion.Task;
+					}
+					batch.Pending += changes.Count;
+					foreach (var change in changes)
+						_notifications.Enqueue(new(handlers, change, batch));
+				}
+				// Publish in commit order, but let handlers reenter before dispatching.
+				_mutations.Release();
+			}
+			if (startDispatcher) _ = DispatchAsync();
+			await delivery.ConfigureAwait(false);
 		}
-		if (result.Change is { } change)
-			await NotifyAsync(change, result.Entity).ConfigureAwait(false);
-		return result.Entity;
 	}
 
 	/// <inheritdoc />
-	public ValueTask<IVaultFolder> CreateFolderAsync(string path) => MutateAsync<IVaultFolder>(async () =>
+	public ValueTask<IVaultFolder> CreateFolderAsync(string path) => MutateAsync<IVaultFolder>(async changes =>
 	{
 		path = SftpPath.Normalize(path);
 		bool exists = Folders.ContainsKey(path);
 		await CreateAsync(path, null).ConfigureAwait(false);
-		return (EnsureFolder(path), exists ? null : UpdateType.Add);
+		var folder = EnsureFolder(path);
+		if (!exists) changes.Add(new(UpdateType.Add, folder));
+		return folder;
 	});
 
 	/// <inheritdoc />
-	public ValueTask<IVaultFile> WriteFileAsync(string path, Stream content) => MutateAsync<IVaultFile>(async () =>
+	public ValueTask<IVaultFile> WriteFileAsync(string path, Stream content) => MutateAsync<IVaultFile>(async changes =>
 	{
 		ArgumentNullException.ThrowIfNull(content);
 		path = SftpPath.Normalize(path);
@@ -103,7 +156,9 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 			throw new InvalidOperationException($"A folder already exists at '{path}'.");
 		bool exists = Files.ContainsKey(path);
 		await CreateAsync(path, content).ConfigureAwait(false);
-		return (UpsertFile(path), exists ? UpdateType.Update : UpdateType.Add);
+		var file = UpsertFile(path);
+		changes.Add(new(exists ? UpdateType.Update : UpdateType.Add, file));
+		return file;
 	});
 
 	private async ValueTask CreateAsync(string path, Stream? content)
@@ -115,7 +170,7 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 		List<string> created = [];
 		try
 		{
-			await _sftp.CreateDirectoriesAsync(directory, created).ConfigureAwait(false);
+			await _sftp.CreateDirectoriesAsync(directory, Folders.ContainsKey, created).ConfigureAwait(false);
 			if (content is not null)
 				await _sftp.UploadAsync(path, content, overwrite: Files.ContainsKey(path)).ConfigureAwait(false);
 		}
@@ -130,44 +185,46 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 	/// <inheritdoc />
 	public async ValueTask DeleteFileAsync(string path)
 	{
-		await MutateAsync<IVaultFile>(async () =>
+		await MutateAsync<IVaultFile>(async changes =>
 		{
 			path = SftpPath.Normalize(path);
 			if (!Files.ContainsKey(path)) throw new FileNotFoundException("File not found in the SFTP vault.", path);
 			await _sftp.DeleteAsync(path, directory: false).ConfigureAwait(false);
-			return (RemoveFile(path), UpdateType.Remove);
+			var file = RemoveFile(path);
+			changes.Add(new(UpdateType.Remove, file));
+			return file;
 		}).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
 	public async ValueTask DeleteFolderAsync(string path)
 	{
-		List<IVaultEntity> entries = [];
-		int remaining = 0;
-		try
+		await MutateAsync<IVaultFolder>(async changes =>
 		{
-			await MutateAsync<IVaultFolder>(async () =>
+			path = SftpPath.Normalize(path);
+			var entries = await CheckSubtreeAsync(path).ConfigureAwait(false);
+			int remaining = entries.Count;
+			try
 			{
-				path = SftpPath.Normalize(path);
-				entries = await CheckSubtreeAsync(path).ConfigureAwait(false);
 				// Delete children first, keeping the index in sync even if a later removal fails.
-				for (remaining = entries.Count; remaining > 0; remaining--)
+				for (; remaining > 0; remaining--)
 				{
 					IVaultEntity entry = entries[remaining - 1];
 					await _sftp.DeleteAsync(entry.Path, entry is IVaultFolder).ConfigureAwait(false);
 					if (entry is IVaultFolder) RemoveFolder(entry.Path);
 					else RemoveFile(entry.Path);
 				}
-				return ((IVaultFolder)entries[0], UpdateType.Remove);
-			}).ConfigureAwait(false);
-		}
-		catch when (remaining > 0 && remaining < entries.Count)
-		{
-			// A partial delete cannot be rolled back. Report only the entries actually removed.
-			for (int i = entries.Count - 1; i >= remaining; i--)
-				await NotifyAsync(UpdateType.Remove, entries[i]).ConfigureAwait(false);
-			throw;
-		}
+			}
+			catch
+			{
+				// A partial delete cannot be rolled back. Report only the entries actually removed.
+				for (int i = entries.Count - 1; i >= remaining; i--)
+					changes.Add(new(UpdateType.Remove, entries[i]));
+				throw;
+			}
+			changes.Add(new(UpdateType.Remove, entries[0]));
+			return (IVaultFolder)entries[0];
+		}).ConfigureAwait(false);
 	}
 
 	// Never move or recursively delete a directory containing excluded, linked or unindexed entries.
@@ -200,18 +257,20 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 	}
 
 	/// <inheritdoc />
-	public ValueTask<IVaultFile> MoveFileAsync(string sourcePath, string destinationPath) => MutateAsync<IVaultFile>(async () =>
+	public ValueTask<IVaultFile> MoveFileAsync(string sourcePath, string destinationPath) => MutateAsync<IVaultFile>(async changes =>
 	{
 		sourcePath = SftpPath.Normalize(sourcePath);
 		destinationPath = SftpPath.Normalize(destinationPath);
 		if (!Files.ContainsKey(sourcePath) || (await _sftp.InspectAsync(sourcePath).ConfigureAwait(false))?.FileType != UnixFileType.RegularFile)
 			throw new FileNotFoundException("File not found in the SFTP vault.", sourcePath);
 		await MoveAsync(sourcePath, destinationPath).ConfigureAwait(false);
-		return (RelocateFile(sourcePath, destinationPath), UpdateType.Move);
+		var file = RelocateFile(sourcePath, destinationPath);
+		changes.Add(new(UpdateType.Move, file));
+		return file;
 	});
 
 	/// <inheritdoc />
-	public ValueTask<IVaultFolder> MoveFolderAsync(string sourcePath, string destinationPath) => MutateAsync<IVaultFolder>(async () =>
+	public ValueTask<IVaultFolder> MoveFolderAsync(string sourcePath, string destinationPath) => MutateAsync<IVaultFolder>(async changes =>
 	{
 		sourcePath = SftpPath.Normalize(sourcePath);
 		destinationPath = SftpPath.Normalize(destinationPath);
@@ -219,7 +278,9 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 			throw new ArgumentException("Cannot move a folder inside itself.", nameof(destinationPath));
 		await CheckSubtreeAsync(sourcePath).ConfigureAwait(false);
 		await MoveAsync(sourcePath, destinationPath).ConfigureAwait(false);
-		return (RelocateFolder(sourcePath, destinationPath), UpdateType.Move);
+		var folder = RelocateFolder(sourcePath, destinationPath);
+		changes.Add(new(UpdateType.Move, folder));
+		return folder;
 	});
 
 	private async ValueTask MoveAsync(string source, string destination)
