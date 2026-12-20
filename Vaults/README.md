@@ -143,6 +143,29 @@ Please note that the example path used in the above examples reflect the FTP pat
 **If any of those features are considered a necessity in your use case, feel free to voice your need by [raising an issue](https://github.com/Nodsoft/MoltenObsidian/issues).**
 
 
+## SFTP - [`Nodsoft.MoltenObsidian.Vaults.Sftp`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.Sftp)
+
+Server-side apps can read a vault over SSH using a read-only SFTP account. Run `moltenobsidian manifest generate ./Handbook` locally. Upload the listed files under the remote root, preserving their paths, then upload `moltenobsidian.manifest.json` to that root.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+
+services.AddMoltenObsidianSftpVault(options =>
+{
+    options.Host = "docs.example.org";
+    options.Port = 22;
+    options.Username = "docs-reader";
+    options.RootPath = "/srv/handbook";
+    options.HostKeyFingerprint = trustedFingerprint;
+    options.PrivateKeyPath = keyPath;
+});
+```
+
+Obtain the server's `SHA256:` host key fingerprint from its administrator over a trusted channel. Use the local path to an OpenSSH private key, or set `Password` instead using your secret store.
+
+The singleton `IVault` builds its tree from the manifest once and reuses the SSH connection for on-demand reads. Dispose each stream returned by `OpenReadAsync()`. Reopen the vault after publishing a new manifest to refresh the tree. See the [SFTP guide](../nodsoft_moltenobsidian_web/vault/Library/Vaults%20Providers/SFTP.md) for the upload, authentication and refresh steps.
+
+
 ## In-Memory - [`Nodsoft.MoltenObsidian.Vaults.InMemory`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.InMemory)
 
 ### Description
