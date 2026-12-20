@@ -1,0 +1,163 @@
+#if NET11_0_OR_GREATER
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using FxSsh;
+using FxSsh.Algorithms;
+using FxSsh.Services;
+using FxSsh.Services.Sftp;
+using Nodsoft.MoltenObsidian.Manifest;
+using Nodsoft.MoltenObsidian.Vaults.Sftp;
+
+namespace Nodsoft.MoltenObsidian.Tests.Vaults.Sftp;
+
+/// <summary>Loopback SSH server with a read-only SFTP subsystem and an observable virtual filesystem.</summary>
+internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
+{
+	public const string Root = "/srv/handbook";
+	public const string ManifestPath = Root + "/" + RemoteVaultManifest.ManifestFileName;
+	public const string Note = "Guides/Start.md";
+	public const string Image = "Guides/map.png";
+
+	private readonly SshServer _server;
+	private readonly string _password = Guid.NewGuid().ToString("N");
+	private readonly string _fingerprint;
+	private int _connections;
+	private int _authenticationAttempts;
+
+	public int Connections => Volatile.Read(ref _connections);
+	public int AuthenticationAttempts => Volatile.Read(ref _authenticationAttempts);
+	public TaskCompletionSource Disconnected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	public byte[]? AuthorizedKey { get; set; }
+	public string? Symlink { get; set; }
+	public string? FailRead { get; set; }
+	public ConcurrentQueue<string> Opens { get; } = new();
+	public Dictionary<string, byte[]> Files { get; } = new()
+	{
+		[Root + "/" + Note] = "# Welcome"u8.ToArray(),
+		[Root + "/" + Image] = [137, 80, 78, 71, 13, 10, 26, 10, 0, 255],
+		[Root + "/private.md"] = "Unlisted"u8.ToArray()
+	};
+
+	public SftpServerFixture()
+	{
+		Publish(Note, Image);
+		using EcdsaKey key = new("nistp256", "");
+		_fingerprint = "SHA256:" + key.GetFingerprint().TrimEnd('=');
+		// FxSsh doesn't expose its bound port. Retry if another listener claims it.
+		for (int attempt = 0; ; attempt++)
+		{
+			using TcpListener probe = new(IPAddress.Loopback, 0);
+			probe.Start();
+			int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+			probe.Stop();
+			_server = new(new StartingInfo(IPAddress.Loopback, port, "SSH-2.0-Test"));
+			_server.AddHostKey(key.Name, key.ExportKey());
+			_server.ConnectionAccepted += OnConnection;
+			try
+			{
+				_server.Start();
+				break;
+			}
+			catch (SocketException e) when (e.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt < 3)
+			{
+				_server.Dispose();
+			}
+		}
+	}
+
+	public void Publish(params string[] paths) => Files[ManifestPath] = JsonSerializer.SerializeToUtf8Bytes(
+		new RemoteVaultManifest { Name = "Handbook", Files = paths.Select(path => new ManifestFile { Path = path }).ToArray() },
+		JsonSerializerOptions.Web);
+
+	public SftpVaultOptions Options()
+	{
+		SftpVaultOptions options = new();
+		Configure(options);
+		return options;
+	}
+
+	public void Configure(SftpVaultOptions options)
+	{
+		options.Host = "127.0.0.1";
+		options.Port = _server.StartingInfo.Port;
+		options.Username = "docs-reader";
+		options.Password = _password;
+		options.HostKeyFingerprint = _fingerprint;
+		options.RootPath = Root;
+	}
+
+	private void OnConnection(object? sender, Session session)
+	{
+		Interlocked.Increment(ref _connections);
+		session.Disconnected += (_, _) => Disconnected.TrySetResult();
+		session.ServiceRegistered += (_, service) =>
+		{
+			if (service is UserAuthService auth)
+			{
+				auth.UserAuth += (_, args) =>
+				{
+					Interlocked.Increment(ref _authenticationAttempts);
+					args.Result = args.Username == "docs-reader" && (args.Password == _password ||
+						AuthorizedKey is not null && AuthorizedKey.AsSpan().SequenceEqual(args.Key));
+				};
+			}
+			else if (service is ConnectionService connection)
+			{
+				connection.SubsystemRequested += (_, args) =>
+				{
+					if (args.Name != "sftp") return;
+					args.Agreed = true;
+					new SftpService(this, readOnly: true).Attach(args.Channel);
+				};
+			}
+		};
+	}
+
+	public ValueTask DisposeAsync() => _server.DisposeAsync();
+
+	public string RealPath(string path) => path == "." ? "/" : path;
+
+	public SftpFileAttributes GetAttributes(string path, bool followLinks)
+	{
+		// Only LSTAT can identify the link. Ordinary STAT and OPEN see its target.
+		if (!followLinks && path == Symlink) return new() { Permissions = 0xA1FF };
+		if (path is "/" or "/srv" or Root or Root + "/Guides") return new() { Permissions = 0x41ED };
+		return FileAttributes(FindFile(path));
+	}
+
+	private byte[] FindFile(string path) => Files.GetValueOrDefault(path) ?? throw new FileNotFoundException(path);
+	private static SftpFileAttributes FileAttributes(byte[] bytes) => new() { Size = (ulong)bytes.Length, Permissions = 0x81A4 };
+
+	public ISftpFileHandle OpenFile(string path, SftpOpenFlags flags, SftpFileAttributes attributes)
+	{
+		Opens.Enqueue(path);
+		return new Handle(FindFile(path), path == FailRead);
+	}
+
+	private sealed class Handle(byte[] bytes, bool failRead) : ISftpFileHandle
+	{
+		public int Read(long offset, Span<byte> buffer)
+		{
+			if (failRead) throw new IOException("SFTP read failed.");
+			if (offset >= bytes.Length) return 0;
+			int count = Math.Min(buffer.Length, bytes.Length - (int)offset);
+			bytes.AsSpan((int)offset, count).CopyTo(buffer);
+			return count;
+		}
+
+		public SftpFileAttributes GetAttributes() => FileAttributes(bytes);
+		public void Dispose() { }
+		public void Write(long offset, ReadOnlySpan<byte> data) => throw new NotSupportedException();
+		public void SetAttributes(SftpFileAttributes attributes) => throw new NotSupportedException();
+	}
+
+	public ISftpDirectoryHandle OpenDirectory(string path) => throw new NotSupportedException();
+	public void SetAttributes(string path, SftpFileAttributes attributes) => throw new NotSupportedException();
+	public void RemoveFile(string path) => throw new NotSupportedException();
+	public void Rename(string oldPath, string newPath) => throw new NotSupportedException();
+	public void MakeDirectory(string path, SftpFileAttributes attributes) => throw new NotSupportedException();
+	public void RemoveDirectory(string path) => throw new NotSupportedException();
+}
+#endif
