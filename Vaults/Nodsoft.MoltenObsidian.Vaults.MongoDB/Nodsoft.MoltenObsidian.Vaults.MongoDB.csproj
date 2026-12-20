@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Description>Read-only MongoDB GridFS vault provider for Molten Obsidian</Description>
+		<Description>Writable MongoDB GridFS vault provider for Molten Obsidian</Description>
 		<PackageTags>$(CommonPackageTags), mongodb, gridfs</PackageTags>
 		<UnsupportedOSPlatform>browser</UnsupportedOSPlatform>
 	</PropertyGroup>

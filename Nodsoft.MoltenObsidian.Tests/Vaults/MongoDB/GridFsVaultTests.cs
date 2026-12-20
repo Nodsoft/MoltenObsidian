@@ -8,8 +8,8 @@ using Nodsoft.MoltenObsidian.Vaults.MongoDB;
 
 namespace Nodsoft.MoltenObsidian.Tests.Vaults.MongoDB;
 
-/// <summary>Exercises the read-only provider against a real GridFS bucket.</summary>
-public sealed class GridFsVaultTests
+/// <summary>Exercises the vault provider against a real GridFS bucket.</summary>
+public sealed partial class GridFsVaultTests
 {
     private const string BucketName = "handbooks";
 
@@ -34,6 +34,7 @@ public sealed class GridFsVaultTests
 
         IVault vault = services.GetRequiredService<IVault>();
         await Assert.That(services.GetRequiredService<IVault>()).IsSameReferenceAs(vault);
+        await Assert.That(services.GetRequiredService<IWritableVault>()).IsSameReferenceAs(vault);
         await Assert.That(vault.Files.Keys).IsEquivalentTo(new[] { "Guides/Start.md", "Guides/map.png" });
         await Assert.That(vault.Notes.Keys).IsEquivalentTo(new[] { "Guides/Start.md" });
         await Assert.That(vault.GetFile("../Private.md")).IsNull();
@@ -42,7 +43,9 @@ public sealed class GridFsVaultTests
         IVaultFolder guides = vault.GetFolder("Guides")!;
         await Assert.That(vault.Root.Subfolders.Single()).IsSameReferenceAs(guides);
         await Assert.That(guides.Parent).IsSameReferenceAs(vault.Root);
-        await Assert.That(guides.Files).IsEquivalentTo(vault.Files.Values);
+        await Assert.That(guides.Files.Select(file => file.Path)).IsEquivalentTo(vault.Files.Keys);
+        foreach (var file in guides.Files)
+            await Assert.That(file).IsSameReferenceAs(vault.Files[file.Path]);
         IVaultNote note = vault.Notes["Guides/Start.md"];
         await Assert.That(note).IsSameReferenceAs(vault.GetFile(note.Path));
         await Assert.That(note.ResolveRelativeLink("Guides/Start")).IsSameReferenceAs(note);
@@ -182,6 +185,17 @@ public sealed class GridFsVaultTests
             .Throws<InvalidDataException>();
     }
 
+    private static ConcurrentQueue<VaultUpdateEventArgs> TrackEvents(IVault vault)
+    {
+        ConcurrentQueue<VaultUpdateEventArgs> events = new();
+        vault.VaultUpdate += (_, update) =>
+        {
+            events.Enqueue(update);
+            return ValueTask.CompletedTask;
+        };
+        return events;
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly MongoClient _client;
@@ -189,6 +203,8 @@ public sealed class GridFsVaultTests
 
         public IMongoDatabase Database { get; }
         public GridFSBucket Bucket { get; }
+        public IMongoCollection<BsonDocument> Files => Database.GetCollection<BsonDocument>(BucketName + ".files");
+        public IMongoCollection<BsonDocument> Chunks => Database.GetCollection<BsonDocument>(BucketName + ".chunks");
         public ConcurrentQueue<(string Collection, BsonValue FileId)> Reads { get; } = new();
 
         public Fixture(bool monitorReads = false)
@@ -216,7 +232,7 @@ public sealed class GridFsVaultTests
             Bucket = new GridFSBucket(Database, new GridFSBucketOptions { BucketName = BucketName });
         }
 
-        public Task BackdateUploadsAsync() => Database.GetCollection<BsonDocument>(BucketName + ".files")
+        public Task BackdateUploadsAsync() => Files
             .UpdateManyAsync(FilterDefinition<BsonDocument>.Empty, Builders<BsonDocument>.Update.Set("uploadDate", DateTime.UnixEpoch));
 
         public async ValueTask DisposeAsync()

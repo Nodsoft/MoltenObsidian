@@ -9,7 +9,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 [PublicAPI]
 public static class GridFsVaultDependencyInjectionExtensions
 {
-	/// <summary>Registers a read-only singleton vault, loading metadata on first resolution.</summary>
+	/// <summary>Registers one GridFS vault as both <see cref="IVault"/> and <see cref="IWritableVault"/>.</summary>
 	/// <param name="services">The collection to register the vault in.</param>
 	/// <param name="databaseProvider">Provides an application-owned database for the lifetime of the vault.</param>
 	/// <param name="bucketName">The GridFS bucket to browse.</param>
@@ -20,6 +20,8 @@ public static class GridFsVaultDependencyInjectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(databaseProvider);
 		var source = new GridFsSource(bucketName, pathPrefix);
-		return services.AddSingleton<IVault>(sp => GridFsVault.Open(databaseProvider(sp), source));
+		return services
+			.AddSingleton<IWritableVault>(sp => GridFsVault.Open(databaseProvider(sp), source))
+			.AddSingleton<IVault>(sp => sp.GetRequiredService<IWritableVault>());
 	}
 }

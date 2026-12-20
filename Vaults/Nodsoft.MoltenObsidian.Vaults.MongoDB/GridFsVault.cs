@@ -1,42 +1,46 @@
-using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.GridFS;
 using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Vaults.MongoDB;
 
-/// <summary>A read-only snapshot of a GridFS bucket or a folder within it.</summary>
-public sealed class GridFsVault : IVault
+/// <summary>A writable vault backed by a GridFS bucket or a folder within it.</summary>
+/// <remarks>Use one writer per bucket or overlapping prefixes. Reopen to see external changes.</remarks>
+public sealed partial class GridFsVault : IWritableVault
 {
 	private readonly GridFSBucket _bucket;
-	private readonly GridFsFolder _root;
-	private readonly Dictionary<string, IVaultFolder> _folders = new(StringComparer.Ordinal);
-	private readonly Dictionary<string, IVaultFile> _files = new(StringComparer.Ordinal);
-	private readonly Dictionary<string, IVaultNote> _notes = new(StringComparer.Ordinal);
+	private readonly GridFsSource _source;
+	private readonly SemaphoreSlim _writer = new(1, 1);
+	private volatile GridFsTree _tree;
 
 	private GridFsVault(IMongoDatabase database, GridFsSource source)
 	{
-		_bucket = new GridFSBucket(database, new GridFSBucketOptions { BucketName = source.BucketName });
-		_root = new GridFsFolder(this, source.Name, "", null);
-		Folders = _folders.AsReadOnly();
-		Files = _files.AsReadOnly();
-		Notes = _notes.AsReadOnly();
+		_source = source;
+		// Use the primary for read-after-write checks and newly uploaded content.
+		_bucket = new GridFSBucket(database.WithReadPreference(ReadPreference.Primary), new GridFSBucketOptions
+		{
+			BucketName = source.BucketName,
+			// The driver requires an explicit write concern when aborting a partial upload.
+			WriteConcern = database.Settings.WriteConcern is { IsAcknowledged: true } concern
+				? concern : WriteConcern.Acknowledged
+		});
+		_tree = new GridFsTree(this, _bucket);
 	}
 
 	/// <inheritdoc />
-	public string Name => _root.Name;
+	public string Name => _source.Name;
 
 	/// <inheritdoc />
-	public IVaultFolder Root => _root;
+	public IVaultFolder Root => _tree.Root;
 
 	/// <inheritdoc />
-	public IReadOnlyDictionary<string, IVaultFolder> Folders { get; }
+	public IReadOnlyDictionary<string, IVaultFolder> Folders => _tree.Folders;
 
 	/// <inheritdoc />
-	public IReadOnlyDictionary<string, IVaultFile> Files { get; }
+	public IReadOnlyDictionary<string, IVaultFile> Files => _tree.Files;
 
 	/// <inheritdoc />
-	public IReadOnlyDictionary<string, IVaultNote> Notes { get; }
+	public IReadOnlyDictionary<string, IVaultNote> Notes => _tree.Notes;
 
 	/// <inheritdoc />
 	public IVaultFolder? GetFolder(string? path) => path is null or "" ? Root : Folders.GetValueOrDefault(path);
@@ -49,8 +53,8 @@ public sealed class GridFsVault : IVault
 			? Notes.GetValueOrDefault(path + ".md") : null;
 	}
 
-	/// <summary>Snapshots never raise updates. Open a new vault to see newly published files.</summary>
-	public event IVault.VaultUpdateEventHandler? VaultUpdate { add { } remove { } }
+	/// <summary>Raised after successful edits through this instance. External writes are not monitored.</summary>
+	public event IVault.VaultUpdateEventHandler? VaultUpdate;
 
 	/// <summary>Loads the latest revision of each filename without downloading file contents.</summary>
 	/// <param name="database">An application-owned database whose client must outlive the vault and its streams.</param>
@@ -63,12 +67,16 @@ public sealed class GridFsVault : IVault
 		string? pathPrefix = null, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(database);
-		var source = new GridFsSource(bucketName, pathPrefix);
-		var vault = new GridFsVault(database, source);
-		using var cursor = await source.SelectRevisions(database).ToCursorAsync(cancellationToken).ConfigureAwait(false);
-		while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
-			vault.AddFiles(source, cursor.Current);
+		var vault = new GridFsVault(database, new GridFsSource(bucketName, pathPrefix));
+		await vault.LoadAsync(vault._tree, cancellationToken).ConfigureAwait(false);
 		return vault;
+	}
+
+	private async Task LoadAsync(GridFsTree tree, CancellationToken cancellationToken = default)
+	{
+		using var cursor = await _source.SelectRevisions(_bucket.Database).ToCursorAsync(cancellationToken).ConfigureAwait(false);
+		while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
+			tree.Load(_source, cursor.Current);
 	}
 
 	// The synchronous DI factory uses the driver's synchronous cursor to avoid blocking on async work.
@@ -76,60 +84,9 @@ public sealed class GridFsVault : IVault
 	{
 		ArgumentNullException.ThrowIfNull(database);
 		var vault = new GridFsVault(database, source);
-		using var cursor = source.SelectRevisions(database).ToCursor();
+		using var cursor = source.SelectRevisions(vault._bucket.Database).ToCursor();
 		while (cursor.MoveNext())
-			vault.AddFiles(source, cursor.Current);
+			vault._tree.Load(source, cursor.Current);
 		return vault;
 	}
-
-	private void AddFiles(GridFsSource source, IEnumerable<BsonDocument> revisions)
-	{
-		foreach (var revision in revisions)
-		{
-			if (revision["_id"] is not BsonString filename || source.GetRelativePath(filename.Value) is not { } path)
-				continue;
-
-			if (_folders.ContainsKey(path)) throw PathConflict(path);
-			var parent = GetOrCreateParent(path);
-			string name = path[(path.LastIndexOf('/') + 1)..];
-			string contentType = revision["contentType"] is BsonString mime && !string.IsNullOrWhiteSpace(mime.Value)
-				? mime.Value : MimeTypes.GetMimeType(name);
-			BsonValue id = revision["fileId"];
-			GridFsFile file = name.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
-				? new GridFsNote(name, path, parent, contentType, _bucket, id)
-				: new GridFsFile(name, path, parent, contentType, _bucket, id);
-
-			parent.AddFile(file);
-			_files.Add(path, file);
-			if (file is IVaultNote note) _notes.Add(path, note);
-		}
-	}
-
-	private GridFsFolder GetOrCreateParent(string path)
-	{
-		var parent = _root;
-		int start = 0;
-		int separator;
-		while ((separator = path.IndexOf('/', start)) >= 0)
-		{
-			string folderPath = path[..separator];
-			if (_files.ContainsKey(folderPath)) throw PathConflict(folderPath);
-			if (_folders.TryGetValue(folderPath, out var existing))
-			{
-				parent = (GridFsFolder)existing;
-			}
-			else
-			{
-				var child = new GridFsFolder(this, path[start..separator], folderPath, parent);
-				parent.AddFolder(child);
-				_folders.Add(folderPath, child);
-				parent = child;
-			}
-			start = separator + 1;
-		}
-		return parent;
-	}
-
-	private static InvalidDataException PathConflict(string path)
-		=> new($"GridFS path '{path}' is both a file and a folder.");
 }

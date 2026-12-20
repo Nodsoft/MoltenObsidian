@@ -1,60 +1,91 @@
+using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver.GridFS;
 using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Vaults.MongoDB;
 
-internal sealed class GridFsFolder : IVaultFolder
+// Keep the winning ID and history size, without downloading historical IDs at open.
+internal sealed record GridFsRevision(BsonValue Id, int Count, string? ContentType = null);
+
+internal abstract class GridFsEntity(IVault vault, string path, GridFsFolder? parent) : IVaultEntity
 {
-	private readonly List<IVaultFolder> _subfolders = [];
-	private readonly List<IVaultFile> _files = [];
-
-	internal GridFsFolder(IVault vault, string name, string path, IVaultFolder? parent)
+	public IVault Vault { get; } = vault;
+	public string Path { get; internal set; } = path;
+	public string Name
 	{
-		Vault = vault;
-		Name = name;
-		Path = path;
-		Parent = parent;
-		Subfolders = _subfolders.AsReadOnly();
-		Files = _files.AsReadOnly();
+		get
+		{
+			string current = Path;
+			return current.Length == 0 ? Vault.Name : current[(current.LastIndexOf('/') + 1)..];
+		}
 	}
+	public GridFsFolder? Parent { get; internal set; } = parent;
+	IVaultFolder? IVaultEntity.Parent => Parent;
 
-	public IVault Vault { get; }
-	public string Name { get; }
-	public string Path { get; }
-	public IVaultFolder? Parent { get; }
-	public IReadOnlyList<IVaultFolder> Subfolders { get; }
-	public IReadOnlyList<IVaultFile> Files { get; }
+	// An inferred folder has no revision until it needs an explicit marker.
+	internal volatile GridFsRevision? Revision;
+	internal string Key => this is GridFsFolder ? Path + "/" : Path;
 
-	internal void AddFolder(GridFsFolder folder) => _subfolders.Add(folder);
-	internal void AddFile(GridFsFile file) => _files.Add(file);
+	internal IEnumerable<GridFsEntity> Subtree()
+	{
+		var pending = new Stack<GridFsEntity>();
+		pending.Push(this);
+		while (pending.TryPop(out var item))
+		{
+			yield return item;
+			if (item is not GridFsFolder folder) continue;
+			foreach (GridFsFolder child in folder.Subfolders) pending.Push(child);
+			foreach (GridFsFile file in folder.Files) pending.Push(file);
+		}
+	}
 }
 
-internal class GridFsFile(string name, string path, GridFsFolder parent, string contentType, GridFSBucket bucket, BsonValue id)
-	: IVaultFile
+internal sealed class GridFsFolder(IVault vault, string path, GridFsFolder? parent)
+	: GridFsEntity(vault, path, parent), IVaultFolder
 {
-	public IVault Vault => Parent.Vault;
-	public string Name { get; } = name;
-	public string Path { get; } = path;
-	public IVaultFolder Parent { get; } = parent;
-	public string ContentType { get; } = contentType;
+	private ImmutableList<IVaultFolder> _subfolders = [];
+	private ImmutableList<IVaultFile> _files = [];
+
+	public IReadOnlyList<IVaultFolder> Subfolders => _subfolders;
+	public IReadOnlyList<IVaultFile> Files => _files;
+
+	internal void Attach(GridFsEntity child)
+	{
+		if (child is GridFsFolder folder) _subfolders = _subfolders.Add(folder);
+		else _files = _files.Add((GridFsFile)child);
+	}
+
+	internal void Detach(GridFsEntity child)
+	{
+		if (child is GridFsFolder folder) _subfolders = _subfolders.Remove(folder);
+		else _files = _files.Remove((GridFsFile)child);
+	}
+}
+
+internal class GridFsFile(string path, GridFsFolder parent, GridFSBucket bucket)
+	: GridFsEntity(parent.Vault, path, parent), IVaultFile
+{
+	public string ContentType => Revision!.ContentType ?? MimeTypes.GetMimeType(Name);
 
 	public async ValueTask<Stream> OpenReadAsync()
 	{
+		var revision = Revision!;
+		string path = Path;
 		try
 		{
-			var stream = await bucket.OpenDownloadStreamAsync(id).ConfigureAwait(false);
-			return new GridFsReadStream(stream, Path);
+			var stream = await bucket.OpenDownloadStreamAsync(revision.Id).ConfigureAwait(false);
+			return new GridFsReadStream(stream, path);
 		}
 		catch (GridFSFileNotFoundException ex)
 		{
-			throw new FileNotFoundException($"The selected GridFS revision of '{Path}' no longer exists.", Path, ex);
+			throw new FileNotFoundException($"The selected GridFS revision of '{path}' no longer exists.", path, ex);
 		}
 	}
 }
 
-internal sealed class GridFsNote(string name, string path, GridFsFolder parent, string contentType, GridFSBucket bucket, BsonValue id)
-	: GridFsFile(name, path, parent, contentType, bucket, id), IVaultNote
+internal sealed class GridFsNote(string path, GridFsFolder parent, GridFSBucket bucket)
+	: GridFsFile(path, parent, bucket), IVaultNote
 {
 	public string NoteName => Name[..^3];
 }
