@@ -20,6 +20,7 @@
       <ProjectReference Include="..\Vaults\Nodsoft.MoltenObsidian.Vaults.FileSystem\Nodsoft.MoltenObsidian.Vaults.FileSystem.csproj" />
       <ProjectReference Include="..\Vaults\Nodsoft.MoltenObsidian.Vaults.Http\Nodsoft.MoltenObsidian.Vaults.Http.csproj" />
       <ProjectReference Include="..\Vaults\Nodsoft.MoltenObsidian.Vaults.InMemory\Nodsoft.MoltenObsidian.Vaults.InMemory.csproj" />
+      <ProjectReference Include="..\Vaults\Nodsoft.MoltenObsidian.Vaults.MongoDB\Nodsoft.MoltenObsidian.Vaults.MongoDB.csproj" />
     </ItemGroup>
 
     <ItemGroup>
