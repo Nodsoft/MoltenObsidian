@@ -1,10 +1,10 @@
 # MongoDB GridFS Vault Provider
 
-Use [`Nodsoft.MoltenObsidian.Vaults.MongoDB`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.MongoDB) to serve notes and attachments from an existing GridFS bucket. A path prefix lets several handbooks share one bucket. The provider builds the folder tree from file metadata and streams each file when you open it. You do not need a manifest or a local copy.
+Use [`Nodsoft.MoltenObsidian.Vaults.MongoDB`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.MongoDB) to read and edit notes and attachments in GridFS. A path prefix lets several handbooks share one bucket. The provider builds the folder tree from file metadata and streams each file when you open it. You do not need a manifest or a local copy.
 
-## Upload and read a note
+## Set up the examples
 
-Start with the .NET 10 or 11 SDK and a local MongoDB server listening on port 27017. The example uses the `moltenobsidian_demo` database and needs permission to upload files and create GridFS indexes. To use a different test server, set the `MOLTENOBSIDIAN_MONGODB_URI` environment variable to its connection string.
+Start with the .NET 10 or 11 SDK and a local MongoDB server listening on port 27017. To use a different test server, set the `MOLTENOBSIDIAN_MONGODB_URI` environment variable to its connection string. Both examples write to the `handbooks` bucket in the `moltenobsidian_demo` database.
 
 ```sh
 dotnet new console -o Handbook
@@ -13,7 +13,11 @@ dotnet package add Nodsoft.MoltenObsidian.Vaults.MongoDB
 dotnet package add Microsoft.Extensions.DependencyInjection
 ```
 
-Replace `Program.cs` with the following code. The vault is read-only, so the example uploads the note with the MongoDB .NET driver included as a dependency.
+Readers need access to the bucket's `handbooks.files` and `handbooks.chunks` collections. For full editing, grant permission to insert, update and delete records and to create GridFS indexes. Keep the MongoDB client alive while the vault or any open streams are in use.
+
+## Upload with the MongoDB driver
+
+Replace `Program.cs` with this example. It uploads a note using the MongoDB .NET driver included as a dependency, then reads it through `IVault`. If your application already publishes files to GridFS, skip the upload and register its existing database.
 
 ```csharp
 using System.Text;
@@ -48,7 +52,40 @@ var note = await vault.Notes["Guides/Start.md"].ReadDocumentAsync();
 Console.WriteLine(note.Text);
 ```
 
-Run `dotnet run`. The console prints `# Welcome to support`. Each run uploads another revision. If your application already publishes files to GridFS, skip the upload and register its existing database. Keep the MongoDB client alive while the vault or any open streams are in use.
+Run `dotnet run`. The console prints `# Welcome to support`. Each run uploads another revision.
+
+## Write through the vault
+
+To let the application publish notes, replace `Program.cs` with this standalone example. The registration provides the same singleton through `IWritableVault` and `IVault`, so readers see edits made through the writer immediately.
+
+```csharp
+using System.Text;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
+using Nodsoft.MoltenObsidian;
+using Nodsoft.MoltenObsidian.Vault;
+
+var uri = Environment.GetEnvironmentVariable("MOLTENOBSIDIAN_MONGODB_URI")
+    ?? "mongodb://127.0.0.1:27017";
+using var client = new MongoClient(uri);
+var database = client.GetDatabase("moltenobsidian_demo");
+var services = new ServiceCollection();
+services.AddSingleton<IMongoDatabase>(database);
+services.AddMoltenObsidianGridFsVault(
+    sp => sp.GetRequiredService<IMongoDatabase>(),
+    bucketName: "handbooks",
+    pathPrefix: "support/");
+
+using var provider = services.BuildServiceProvider();
+var writer = provider.GetRequiredService<IWritableVault>();
+var vault = provider.GetRequiredService<IVault>();
+const string path = "Guides/Start.md";
+using var content = new MemoryStream(Encoding.UTF8.GetBytes("# Getting started"));
+await writer.WriteNoteAsync(path, content);
+Console.WriteLine((await vault.Notes[path].ReadDocumentAsync()).Text);
+```
+
+Run `dotnet run` to print `# Getting started`. The write creates `Guides` if needed. Subsequent writes to the same path add a new revision and keep the previous ones.
 
 ## Map GridFS filenames to vault paths
 
@@ -62,7 +99,9 @@ Store each path in the GridFS `filename` field, using forward slashes between fo
 
 For these files, `vault.GetFolder("Guides")` contains both the note and the image. Prefixes and paths are case-sensitive. `support` and `support/` select the same folder. Omit `pathPrefix` to include the whole bucket. A prefix with no matches yields an empty root.
 
-Use relative paths without backslashes, empty segments, `.` or `..`. An invalid prefix raises `ArgumentException`. The provider skips malformed filenames. If one path names both a file and an implied folder, as in `Guides` and `Guides/Start.md`, opening the vault raises `InvalidDataException`.
+Use relative paths without backslashes, empty segments, `.` or `..`. The editing methods also accept one leading slash relative to the vault root. An invalid prefix raises `ArgumentException`. The provider skips malformed filenames. If one path names both a file and a folder, as in `Guides` and `Guides/Start.md`, opening the vault raises `InvalidDataException`.
+
+The provider infers folders from filenames. To preserve an empty folder, it writes a zero-byte GridFS entry with a trailing slash and `metadata.moltenObsidianFolder` set to the Boolean `true`. For example, a marker named `support/Guides/` represents the `Guides` folder and stays out of `Files`.
 
 ## Read attachments and content types
 
@@ -76,13 +115,23 @@ await using var output = File.Open("map.png", FileMode.CreateNew, FileAccess.Wri
 await image.CopyToAsync(output);
 ```
 
-## Reopen the vault after publishing
+## Manage edits and revision history
 
-The first time your application resolves `IVault`, it gets a singleton with the latest revision of each filename. The provider selects the greatest `uploadDate`. For equal dates, the highest `_id` in MongoDB sort order wins.
+Use **one writer** for a bucket or any overlapping prefixes. Each vault serializes its own edits and reads from the primary. Separate instances do not share a lock. When the vault opens, it selects the greatest `uploadDate` for each filename. For equal dates, the highest `_id` in MongoDB sort order wins.
 
-The vault reads that exact ID for its lifetime. Uploading a replacement leaves the open vault unchanged. If you delete a selected revision, a read reports the affected vault path and never switches to a different revision.
+- `WriteNoteAsync` and `WriteFileAsync` stream content to GridFS. An overwrite updates the existing file object to read the new revision. Use `CreateFolderAsync` to create an empty folder.
+- `MoveNoteAsync`, `MoveFileAsync` and `MoveFolderAsync` move all revisions. The destination parent must exist and the destination must be free. A folder move includes its descendants.
+- `DeleteNoteAsync`, `DeleteFileAsync` and `DeleteFolderAsync` **permanently delete all revisions** of the selected path. Folder deletion includes the entire subtree.
 
-To pick up new uploads without restarting the application, open a fresh vault directly. This leaves the registered singleton unchanged.
+Each successful change raises one `VaultUpdate` event on that vault. Creating a folder or file raises `Add`, overwriting raises `Update`, moving raises `Move` and deleting raises `Remove`. Automatically created parents raise no separate events. Calling `CreateFolderAsync` for an existing folder returns it without raising an event.
+
+A move or deletion spanning multiple revisions can fail partway through. The vault attempts to reload its indexes from GridFS and throws `IOException`. Check the stored paths before retrying because some revisions may already have moved or been deleted. After a reload, look up the affected files and folders again.
+
+## Reopen after external changes
+
+Each vault keeps its own selection of revision IDs. External uploads, including writes through another vault instance, leave that selection unchanged and raise no events. If a selected revision disappears, reading it reports the affected vault path and never switches to another revision.
+
+An edit raises `IOException` if it detects a change to the latest revision or an unexpected new child in the affected subtree. Reopen the vault and review the current contents before retrying. Opening a fresh vault directly leaves the registered singleton unchanged.
 
 ```csharp
 using Nodsoft.MoltenObsidian.Vaults.MongoDB;

@@ -27,7 +27,7 @@ dotnet package add "Nodsoft.MoltenObsidian.Vaults.FileSystem" # For local vaults
 dotnet package add "Nodsoft.MoltenObsidian.Vaults.Http" # For remote vaults pulled over HTTP
 dotnet package add "Nodsoft.MoltenObsidian.Vaults.Ftp" # For remote vaults located on FTP shares
 dotnet package add "Nodsoft.MoltenObsidian.Vaults.InMemory" # For in-memory vaults, ideal for testing and runtime content
-dotnet package add "Nodsoft.MoltenObsidian.Vaults.MongoDB" # For read-only access to a MongoDB GridFS bucket
+dotnet package add "Nodsoft.MoltenObsidian.Vaults.MongoDB" # For reading and writing a MongoDB GridFS bucket
 ```
 Not all packages are necessary depending on your needs.
 

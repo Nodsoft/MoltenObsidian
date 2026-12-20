@@ -82,7 +82,7 @@ Now, let's take it further.
 ### Vault sources (see: [Vaults](/Vaults))
 Molten Obsidian is designed with extensibility at its core, and allows you to implement your own Vault source. Should the [**existing reference Vault providers**](/Vaults) not be suitable for your Vault storage needs, you can provide your own implementation. 
 
-For notes and attachments stored in MongoDB, install `Nodsoft.MoltenObsidian.Vaults.MongoDB`. The [GridFS provider guide](nodsoft_moltenobsidian_web/vault/Library/Vaults%20Providers/MongoDB.md) shows how to upload a note and expose one folder of a bucket as a read-only `IVault`.
+For notes and attachments stored in MongoDB, install `Nodsoft.MoltenObsidian.Vaults.MongoDB`. The [GridFS provider guide](nodsoft_moltenobsidian_web/vault/Library/Vaults%20Providers/MongoDB.md) shows how to publish a note with the MongoDB driver and how to edit a handbook through `IWritableVault`.
 
 **A few examples of additional stores you can implement:**
  - SQL databases
