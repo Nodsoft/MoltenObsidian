@@ -1,5 +1,3 @@
-@use "../mixins" as *;
-
 $symbols-color: (
         "keyword": #569cd6,
         "identifier": #9cdcfe,
@@ -26,8 +24,10 @@ $symbols-color: (
 );
 
 
-@each $symbol, $color in $symbols-color {
-  .#{$symbol} {
-    color: $color;
+@mixin highlighting {
+  @each $symbol, $color in $symbols-color {
+    .#{$symbol} {
+      color: $color;
+    }
   }
 }
