@@ -12,8 +12,8 @@ using Nodsoft.MoltenObsidian.Vaults.Sftp;
 
 namespace Nodsoft.MoltenObsidian.Tests.Vaults.Sftp;
 
-/// <summary>Loopback SSH server with a read-only SFTP subsystem and an observable virtual filesystem.</summary>
-internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
+/// <summary>Loopback SFTP server with a read-only virtual vault or an isolated, writable directory.</summary>
+internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable, IDisposable
 {
 	public const string Root = "/srv/handbook";
 	public const string ManifestPath = Root + "/" + RemoteVaultManifest.ManifestFileName;
@@ -21,6 +21,9 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
 	public const string Image = "Guides/map.png";
 
 	private readonly SshServer _server;
+	private readonly DirectoryInfo? _storage;
+	private readonly LocalFileSystem? _disk;
+	private LocalFileSystem Disk => _disk ?? throw new NotSupportedException();
 	private readonly string _password = Guid.NewGuid().ToString("N");
 	private readonly string _fingerprint;
 	private int _connections;
@@ -32,6 +35,11 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
 	public byte[]? AuthorizedKey { get; set; }
 	public string? Symlink { get; set; }
 	public string? FailRead { get; set; }
+	public string? FailNextRenameTo { get; set; }
+	public string? FailRemoveDirectory { get; set; }
+	public bool DenyWrites { get; set; }
+	public bool OmitOwnership { get; set; }
+	public string VaultDirectory => Path.GetFullPath(Path.Join(_storage!.FullName, Root));
 	public ConcurrentQueue<string> Opens { get; } = new();
 	public Dictionary<string, byte[]> Files { get; } = new()
 	{
@@ -40,9 +48,15 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
 		[Root + "/private.md"] = "Unlisted"u8.ToArray()
 	};
 
-	public SftpServerFixture()
+	public SftpServerFixture(bool writable = false)
 	{
-		Publish(Note, Image);
+		if (writable)
+		{
+			_storage = Directory.CreateTempSubdirectory("molten-sftp-vault-");
+			Directory.CreateDirectory(VaultDirectory);
+			_disk = new LocalFileSystem(_storage.FullName);
+		}
+		else Publish(Note, Image);
 		using EcdsaKey key = new("nistp256", "");
 		_fingerprint = "SHA256:" + key.GetFingerprint().TrimEnd('=');
 		// FxSsh doesn't expose its bound port. Retry if another listener claims it.
@@ -109,13 +123,19 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
 				{
 					if (args.Name != "sftp") return;
 					args.Agreed = true;
-					new SftpService(this, readOnly: true).Attach(args.Channel);
+					new SftpService(this, readOnly: _disk is null || DenyWrites).Attach(args.Channel);
 				};
 			}
 		};
 	}
 
-	public ValueTask DisposeAsync() => _server.DisposeAsync();
+	public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+	public async ValueTask DisposeAsync()
+	{
+		try { await _server.DisposeAsync().ConfigureAwait(false); }
+		finally { _storage?.Delete(recursive: true); }
+	}
 
 	public string RealPath(string path) => path == "." ? "/" : path;
 
@@ -123,6 +143,7 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
 	{
 		// Only LSTAT can identify the link. Ordinary STAT and OPEN see its target.
 		if (!followLinks && path == Symlink) return new() { Permissions = 0xA1FF };
+		if (_disk is not null) return _disk.GetAttributes(path, followLinks);
 		if (path is "/" or "/srv" or Root or Root + "/Guides") return new() { Permissions = 0x41ED };
 		return FileAttributes(FindFile(path));
 	}
@@ -133,6 +154,7 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
 	public ISftpFileHandle OpenFile(string path, SftpOpenFlags flags, SftpFileAttributes attributes)
 	{
 		Opens.Enqueue(path);
+		if (_disk is not null) return _disk.OpenFile(path, flags, attributes);
 		return new Handle(FindFile(path), path == FailRead);
 	}
 
@@ -153,11 +175,46 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable
 		public void SetAttributes(SftpFileAttributes attributes) => throw new NotSupportedException();
 	}
 
-	public ISftpDirectoryHandle OpenDirectory(string path) => throw new NotSupportedException();
-	public void SetAttributes(string path, SftpFileAttributes attributes) => throw new NotSupportedException();
-	public void RemoveFile(string path) => throw new NotSupportedException();
-	public void Rename(string oldPath, string newPath) => throw new NotSupportedException();
-	public void MakeDirectory(string path, SftpFileAttributes attributes) => throw new NotSupportedException();
-	public void RemoveDirectory(string path) => throw new NotSupportedException();
+	public ISftpDirectoryHandle OpenDirectory(string path) =>
+		new DirectoryHandle(Disk.OpenDirectory(path), path.TrimEnd('/'), Symlink, OmitOwnership);
+
+	private sealed class DirectoryHandle(ISftpDirectoryHandle handle, string path, string? link, bool omitOwnership) : ISftpDirectoryHandle
+	{
+		public SftpFileEntry[] ReadEntries(int maxCount)
+		{
+			var entries = handle.ReadEntries(maxCount);
+			foreach (var entry in entries)
+			{
+				// Supply OpenSSH-style READDIR metadata on platforms without POSIX ownership.
+				entry.Attributes.UserId = omitOwnership ? null : 1000;
+				entry.Attributes.GroupId = omitOwnership ? null : 1000;
+				entry.Attributes.Size ??= 0;
+				// Report the same simulated link as LSTAT without requiring Windows symlink privileges.
+				if (path + "/" + entry.FileName == link) entry.Attributes.Permissions = 0xA1FF;
+			}
+			return entries;
+		}
+
+		public void Dispose() => handle.Dispose();
+	}
+
+	public void Rename(string oldPath, string newPath)
+	{
+		if (newPath == FailNextRenameTo)
+		{
+			FailNextRenameTo = null;
+			throw new IOException("Cannot install " + newPath);
+		}
+		Disk.Rename(oldPath, newPath);
+	}
+
+	public void SetAttributes(string path, SftpFileAttributes attributes) => Disk.SetAttributes(path, attributes);
+	public void RemoveFile(string path) => Disk.RemoveFile(path);
+	public void MakeDirectory(string path, SftpFileAttributes attributes) => Disk.MakeDirectory(path, attributes);
+	public void RemoveDirectory(string path)
+	{
+		if (path == FailRemoveDirectory) throw new IOException("Cannot remove " + path);
+		Disk.RemoveDirectory(path);
+	}
 }
 #endif

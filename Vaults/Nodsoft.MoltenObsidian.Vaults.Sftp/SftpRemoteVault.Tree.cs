@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Nodsoft.MoltenObsidian.Manifest;
@@ -5,10 +6,22 @@ using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Vaults.Sftp;
 
-public sealed partial class SftpRemoteVault : IVault
+public partial class SftpRemoteVault : IVault
 {
 	private static readonly JsonSerializerOptions ManifestOptions = CreateManifestOptions();
 	private readonly Func<string, ValueTask<Stream>> _openRead;
+
+	// Writers are serialized by the writable provider. Readers may enumerate while a mutation completes.
+	private ImmutableDictionary<string, IVaultFolder> _folders = ImmutableDictionary<string, IVaultFolder>.Empty;
+	private ImmutableDictionary<string, IVaultFile> _files = ImmutableDictionary<string, IVaultFile>.Empty;
+	private ImmutableDictionary<string, IVaultNote> _notes = ImmutableDictionary<string, IVaultNote>.Empty;
+
+	private protected SftpRemoteVault(string name, Func<string, ValueTask<Stream>> openRead)
+	{
+		Name = name;
+		_openRead = openRead;
+		Root = new Folder(this, "", null);
+	}
 
 	/// <inheritdoc />
 	public string Name { get; }
@@ -17,17 +30,17 @@ public sealed partial class SftpRemoteVault : IVault
 	public IVaultFolder Root { get; }
 
 	/// <inheritdoc />
-	public IReadOnlyDictionary<string, IVaultFolder> Folders { get; }
+	public IReadOnlyDictionary<string, IVaultFolder> Folders => _folders;
 
 	/// <inheritdoc />
-	public IReadOnlyDictionary<string, IVaultFile> Files { get; }
+	public IReadOnlyDictionary<string, IVaultFile> Files => _files;
 
 	/// <inheritdoc />
-	public IReadOnlyDictionary<string, IVaultNote> Notes { get; }
+	public IReadOnlyDictionary<string, IVaultNote> Notes => _notes;
 
 	/// <inheritdoc />
-	/// <remarks>The manifest is a snapshot. Reopen the vault to pick up changes.</remarks>
-	public event IVault.VaultUpdateEventHandler VaultUpdate { add { } remove { } }
+	/// <remarks>Only changes made through a writable vault raise notifications.</remarks>
+	public virtual event IVault.VaultUpdateEventHandler? VaultUpdate { add { } remove { } }
 
 	private static JsonSerializerOptions CreateManifestOptions()
 	{
@@ -69,88 +82,161 @@ public sealed partial class SftpRemoteVault : IVault
 		if (manifest?.Files is null)
 			throw new InvalidDataException("Missing SFTP vault manifest or file list.");
 
-		return new(manifest, openRead, cancellationToken);
-	}
-
-	private SftpRemoteVault(RemoteVaultManifest manifest, Func<string, ValueTask<Stream>> openRead,
-		CancellationToken cancellationToken)
-	{
-		_openRead = openRead;
-		Name = manifest.Name;
-		var root = new Folder(this, "", null);
-		Root = root;
-		Dictionary<string, IVaultFolder> folders = new(StringComparer.Ordinal);
-		Dictionary<string, IVaultFile> files = new(StringComparer.Ordinal);
-		Dictionary<string, IVaultNote> notes = new(StringComparer.Ordinal);
-
+		var vault = new SftpRemoteVault(manifest.Name, openRead);
 		foreach (ManifestFile entry in manifest.Files)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			string path = entry.Path;
 			if (!SftpPath.IsValidRelative(path))
 				throw new InvalidDataException("Unsafe file path in SFTP vault manifest.");
-			if (files.ContainsKey(path) || folders.ContainsKey(path))
+			if (vault.Files.ContainsKey(path) || vault.Folders.ContainsKey(path))
 				throw new InvalidDataException("Conflicting paths in SFTP vault manifest.");
 
-			Folder parent = root;
-			for (int slash = path.IndexOf('/'); slash >= 0; slash = path.IndexOf('/', slash + 1))
+			string contentType = entry.ContentType ?? (IsNote(path) ? "text/markdown" : "application/octet-stream");
+			vault.AddFile(path, contentType);
+		}
+		return vault;
+	}
+
+	private protected IVaultFolder EnsureFolder(string path)
+	{
+		if (_folders.TryGetValue(path, out IVaultFolder? existing)) return existing;
+		var parent = (Folder)Root;
+		for (int start = 0; start < path.Length;)
+		{
+			int slash = path.IndexOf('/', start);
+			string prefix = slash < 0 ? path : path[..slash];
+			if (_files.ContainsKey(prefix))
+				throw new InvalidDataException("Conflicting paths in SFTP vault manifest.");
+			if (!_folders.TryGetValue(prefix, out IVaultFolder? folder))
 			{
-				string prefix = path[..slash];
-				if (files.ContainsKey(prefix))
-					throw new InvalidDataException("Conflicting paths in SFTP vault manifest.");
-
-				if (!folders.TryGetValue(prefix, out IVaultFolder? folder))
-				{
-					folder = new Folder(this, prefix, parent);
-					folders.Add(prefix, folder);
-					parent.ChildFolders.Add(folder);
-				}
-				parent = (Folder)folder;
+				var child = new Folder(this, prefix, parent);
+				_folders = _folders.Add(prefix, child);
+				parent.ChildFolders = parent.ChildFolders.Add(child);
+				folder = child;
 			}
+			parent = (Folder)folder;
+			if (slash < 0) break;
+			start = slash + 1;
+		}
+		return parent;
+	}
 
-			bool markdown = path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(entry.ContentType?.Split(';', 2)[0].Trim(), "text/markdown", StringComparison.OrdinalIgnoreCase);
-			RemoteFile file = markdown
-				? new Note(this, path, parent, entry.ContentType ?? "text/markdown")
-				: new RemoteFile(this, path, parent, entry.ContentType ?? "application/octet-stream");
-			files.Add(path, file);
-			parent.ChildFiles.Add(file);
-			if (file is IVaultNote note)
-				notes.Add(path, note);
+	private Folder EnsureParent(string path) => (Folder)EnsureFolder(SftpPath.Parent(path));
+
+	private static bool IsNote(string path) => path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+
+	private protected IVaultFile UpsertFile(string path) => _files.GetValueOrDefault(path) ?? AddFile(path);
+
+	private RemoteFile AddFile(string path, string? contentType = null, RemoteFile? existing = null)
+	{
+		Folder parent = EnsureParent(path);
+		bool markdown = IsNote(path) ||
+			string.Equals(contentType?.Split(';', 2)[0].Trim(), "text/markdown", StringComparison.OrdinalIgnoreCase);
+		RemoteFile file;
+		if (existing is not null && (existing is IVaultNote) == markdown)
+		{
+			file = existing;
+			file.Path = path;
+			file.Parent = parent;
+		}
+		else
+		{
+			file = markdown
+				? new Note(this, path, parent, contentType ?? "text/markdown")
+				: new RemoteFile(this, path, parent, contentType);
+		}
+		parent.ChildFiles = parent.ChildFiles.Add(file);
+		IndexFile(file);
+		return file;
+	}
+
+	private void IndexFile(RemoteFile file)
+	{
+		_files = _files.Add(file.Path, file);
+		if (file is IVaultNote note)
+			_notes = _notes.Add(file.Path, note);
+	}
+
+	private void UnindexFile(RemoteFile file)
+	{
+		_files = _files.Remove(file.Path);
+		_notes = _notes.Remove(file.Path);
+	}
+
+	private protected IVaultFile RemoveFile(string path)
+	{
+		var file = (RemoteFile)_files[path];
+		file.Parent!.ChildFiles = file.Parent.ChildFiles.Remove(file);
+		UnindexFile(file);
+		return file;
+	}
+
+	private protected IVaultFile RelocateFile(string sourcePath, string destinationPath) =>
+		AddFile(destinationPath, existing: (RemoteFile)RemoveFile(sourcePath));
+
+	private protected IVaultFolder RemoveFolder(string path) => RemapSubtree(path, null);
+
+	private protected IVaultFolder RelocateFolder(string sourcePath, string destinationPath) =>
+		RemapSubtree(sourcePath, destinationPath);
+
+	private Folder RemapSubtree(string sourcePath, string? destinationPath)
+	{
+		var folder = (Folder)_folders[sourcePath];
+		folder.Parent!.ChildFolders = folder.Parent.ChildFolders.Remove(folder);
+		if (destinationPath is not null)
+		{
+			folder.Parent = EnsureParent(destinationPath);
+			folder.Parent.ChildFolders = folder.Parent.ChildFolders.Add(folder);
 		}
 
-		Folders = folders.AsReadOnly();
-		Files = files.AsReadOnly();
-		Notes = notes.AsReadOnly();
+		// Descendants retain their parents and identity. Only their indexed paths change.
+		Stack<Folder> pending = new();
+		pending.Push(folder);
+		while (pending.TryPop(out Folder? current))
+		{
+			_folders = _folders.Remove(current.Path);
+			if (destinationPath is not null)
+			{
+				current.Path = destinationPath + current.Path[sourcePath.Length..];
+				_folders = _folders.Add(current.Path, current);
+			}
+			foreach (Folder child in current.ChildFolders)
+				pending.Push(child);
+			foreach (RemoteFile file in current.ChildFiles)
+			{
+				UnindexFile(file);
+				if (destinationPath is null) continue;
+				file.Path = destinationPath + file.Path[sourcePath.Length..];
+				IndexFile(file);
+			}
+		}
+		return folder;
 	}
 
 	private abstract class Entity(SftpRemoteVault vault, string path, Folder? parent) : IVaultEntity
 	{
-		public string Name { get; } = parent is null ? vault.Name : path[(path.LastIndexOf('/') + 1)..];
-		public string Path { get; } = path;
-		public IVaultFolder? Parent { get; } = parent;
+		public string Name => Parent is null ? Vault.Name : FileName(Path);
+		private static string FileName(string path) => path[(path.LastIndexOf('/') + 1)..];
+		public string Path { get; set; } = path;
+		public Folder? Parent { get; set; } = parent;
+		IVaultFolder? IVaultEntity.Parent => Parent;
 		public SftpRemoteVault Vault { get; } = vault;
 		IVault IVaultEntity.Vault => Vault;
 	}
 
-	private sealed class Folder : Entity, IVaultFolder
+	private sealed class Folder(SftpRemoteVault vault, string path, Folder? parent) : Entity(vault, path, parent), IVaultFolder
 	{
-		public List<IVaultFolder> ChildFolders { get; } = [];
-		public List<IVaultFile> ChildFiles { get; } = [];
-		public IReadOnlyList<IVaultFolder> Subfolders { get; }
-		public IReadOnlyList<IVaultFile> Files { get; }
-
-		public Folder(SftpRemoteVault vault, string path, Folder? parent) : base(vault, path, parent)
-		{
-			Subfolders = ChildFolders.AsReadOnly();
-			Files = ChildFiles.AsReadOnly();
-		}
+		public ImmutableList<Folder> ChildFolders { get; set; } = [];
+		public ImmutableList<RemoteFile> ChildFiles { get; set; } = [];
+		public IReadOnlyList<IVaultFolder> Subfolders => ChildFolders;
+		public IReadOnlyList<IVaultFile> Files => ChildFiles;
 	}
 
-	private class RemoteFile(SftpRemoteVault vault, string path, Folder parent, string contentType)
+	private class RemoteFile(SftpRemoteVault vault, string path, Folder parent, string? contentType)
 		: Entity(vault, path, parent), IVaultFile
 	{
-		public string ContentType { get; } = contentType;
+		public string ContentType => contentType ?? MimeTypes.GetMimeType(fileName: Name);
 		public ValueTask<Stream> OpenReadAsync() => Vault._openRead(Path);
 	}
 

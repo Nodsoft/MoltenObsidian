@@ -1,6 +1,6 @@
 namespace Nodsoft.MoltenObsidian.Vaults.Sftp;
 
-/// <summary>Connection and trust settings for a read-only SFTP vault.</summary>
+/// <summary>Connection and trust settings for an SFTP vault.</summary>
 public sealed class SftpVaultOptions
 {
 	/// <summary>The SSH server's hostname or IP address.</summary>
@@ -9,7 +9,7 @@ public sealed class SftpVaultOptions
 	/// <summary>The SSH port, defaulting to 22.</summary>
 	public int Port { get; set; } = 22;
 
-	/// <summary>The SSH account used to read the vault.</summary>
+	/// <summary>The SSH account used to access the vault.</summary>
 	public string Username { get; set; } = "";
 
 	/// <summary>The trusted server host key fingerprint in OpenSSH SHA256: format.</summary>
