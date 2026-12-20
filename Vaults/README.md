@@ -163,7 +163,9 @@ services.AddMoltenObsidianSftpVault(options =>
 
 Obtain the server's `SHA256:` host key fingerprint from its administrator over a trusted channel. Use the local path to an OpenSSH private key, or set `Password` instead using your secret store.
 
-The singleton `IVault` builds its tree from the manifest once and reuses the SSH connection for on-demand reads. Dispose each stream returned by `OpenReadAsync()`. Reopen the vault after publishing a new manifest to refresh the tree. See the [SFTP guide](../nodsoft_moltenobsidian_web/vault/Library/Vaults%20Providers/SFTP.md) for the upload, authentication and refresh steps.
+The read-only singleton `IVault` lists only files in the manifest. For a trusted editor, use `AddMoltenObsidianWritableSftpVault` with a separate write-enabled account. This registers one `WritableSftpRemoteVault` as both `IVault` and `IWritableVault`. It scans the remote directory, including unpublished files, and creates an empty manifest only when the root is completely empty.
+
+Both modes reuse the SSH connection and reject symbolic links. Confine each account to the vault on the server. Dispose each stream returned by `OpenReadAsync()`. Edits change remote files immediately. Regenerate and upload the manifest separately, then reopen read-only vaults to refresh their trees. See the [SFTP guide](../nodsoft_moltenobsidian_web/vault/Library/Vaults%20Providers/SFTP.md) for examples and overwrite behavior.
 
 
 ## In-Memory - [`Nodsoft.MoltenObsidian.Vaults.InMemory`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.InMemory)
