@@ -19,9 +19,13 @@ public static class GridFsVaultDependencyInjectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(databaseProvider);
+		// Each registration gets a unique key so both aliases resolve its own singleton.
 		var source = new GridFsSource(bucketName, pathPrefix);
+		GridFsVault Resolve(IServiceProvider sp) => sp.GetRequiredKeyedService<GridFsVault>(source);
+
 		return services
-			.AddSingleton<IWritableVault>(sp => GridFsVault.Open(databaseProvider(sp), source))
-			.AddSingleton<IVault>(sp => sp.GetRequiredService<IWritableVault>());
+			.AddKeyedSingleton<GridFsVault>(source, (sp, _) => GridFsVault.Open(databaseProvider(sp), source))
+			.AddSingleton<IWritableVault>(Resolve)
+			.AddSingleton<IVault>(Resolve);
 	}
 }

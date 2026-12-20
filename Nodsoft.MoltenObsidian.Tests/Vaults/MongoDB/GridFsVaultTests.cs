@@ -57,6 +57,31 @@ public sealed partial class GridFsVaultTests
         await Assert.That((await note.ReadDocumentAsync()).Text).IsEqualTo("# Start");
     }
 
+    /// <summary>Each registration shares one vault across interfaces within its service provider.</summary>
+    [Test]
+    public async Task Registration_MultiplePrefixesResolveMatchingReadersAndWriters()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Bucket.UploadFromBytesAsync("support/Start.md", "Support"u8.ToArray());
+        await fixture.Bucket.UploadFromBytesAsync("sales/Start.md", "Sales"u8.ToArray());
+        var services = new ServiceCollection()
+            .AddMoltenObsidianGridFsVault(_ => fixture.Database, BucketName, "support/")
+            .AddMoltenObsidianGridFsVault(_ => fixture.Database, BucketName, "sales/");
+
+        using var provider = services.BuildServiceProvider();
+        var readers = provider.GetServices<IVault>().ToArray();
+        var writers = provider.GetServices<IWritableVault>().ToArray();
+        await Assert.That(readers.Length).IsEqualTo(2);
+        await Assert.That(writers.Length).IsEqualTo(2);
+        await Assert.That(readers[0]).IsSameReferenceAs(writers[0]);
+        await Assert.That(readers[1]).IsSameReferenceAs(writers[1]);
+        await Assert.That((await readers[0].Notes["Start.md"].ReadDocumentAsync()).Text).IsEqualTo("Support");
+        await Assert.That((await readers[1].Notes["Start.md"].ReadDocumentAsync()).Text).IsEqualTo("Sales");
+
+        using var otherProvider = services.BuildServiceProvider();
+        await Assert.That(ReferenceEquals(otherProvider.GetRequiredService<IVault>(), readers[1])).IsFalse();
+    }
+
     /// <summary>Browsing never touches chunks, and each stream reads only the requested file.</summary>
     [Test]
     public async Task OpenReadAsync_StreamsOnlySelectedAttachmentOnDemand()
@@ -112,6 +137,26 @@ public sealed partial class GridFsVaultTests
         await Assert.That(note.ResolveRelativeLink("map.png")).IsSameReferenceAs(vault.Files["Guides/map.png"]);
         await Assert.That(vault.Files["Guides/map.png"].ContentType).IsEqualTo("image/png");
         await Assert.That(vault.Root.Files.Single().ContentType).IsEqualTo("application/octet-stream");
+    }
+
+    /// <summary>Only the implicit Markdown suffix is case-insensitive, and exact files take precedence.</summary>
+    [Test]
+    public async Task GetFile_QualifiedWikilinksMatchMixedCaseMarkdownExtensions()
+    {
+        await using var fixture = new Fixture();
+        foreach (var name in new[] { "Start.MD", "Next.Md", "End.mD", "Map", "Map.MD", "Both.md", "Both.MD" })
+            await fixture.Bucket.UploadFromBytesAsync("Guides/" + name, []);
+
+        IVault vault = await GridFsVault.OpenAsync(fixture.Database, BucketName);
+        var note = vault.Notes["Guides/Next.Md"];
+        await Assert.That(note.ResolveRelativeLink("Guides/Start")).IsSameReferenceAs(vault.Notes["Guides/Start.MD"]);
+        await Assert.That(vault.GetFile("Guides/Next")).IsSameReferenceAs(note);
+        await Assert.That(vault.GetFile("Guides/End")).IsSameReferenceAs(vault.Notes["Guides/End.mD"]);
+        await Assert.That(vault.GetFile("guides/Start")).IsNull();
+        await Assert.That(vault.GetFile("Guides/start")).IsNull();
+        await Assert.That(vault.GetFile("Guides/Map")).IsSameReferenceAs(vault.Files["Guides/Map"]);
+        await Assert.That(vault.GetFile("Guides/Both")).IsSameReferenceAs(vault.Notes["Guides/Both.md"]);
+        await Assert.That(vault.GetFile("Guides/Both.MD")).IsSameReferenceAs(vault.Notes["Guides/Both.MD"]);
     }
 
     /// <summary>Reopening sees replacements, and deleting a pinned revision reports its vault path.</summary>

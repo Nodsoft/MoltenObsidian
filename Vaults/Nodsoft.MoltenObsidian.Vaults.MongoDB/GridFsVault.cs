@@ -48,9 +48,15 @@ public sealed partial class GridFsVault : IWritableVault
 	/// <summary>Looks up an exact file path, then tries an extensionless wikilink as a Markdown note.</summary>
 	public IVaultFile? GetFile(string path)
 	{
-		if (Files.TryGetValue(path, out var file)) return file;
-		return !Path.HasExtension(path) && GridFsSource.IsRelativePath(path)
-			? Notes.GetValueOrDefault(path + ".md") : null;
+		var tree = _tree;
+		if (tree.Files.TryGetValue(path, out var file)) return file;
+		if (Path.HasExtension(path) || !GridFsSource.IsRelativePath(path)) return null;
+
+		// Keep the path ordinal and prefer .md if notes differ only by extension case.
+		return tree.Notes.GetValueOrDefault(path + ".md")
+			?? tree.Notes.GetValueOrDefault(path + ".MD")
+			?? tree.Notes.GetValueOrDefault(path + ".Md")
+			?? tree.Notes.GetValueOrDefault(path + ".mD");
 	}
 
 	/// <summary>Raised after successful edits through this instance. External writes are not monitored.</summary>
