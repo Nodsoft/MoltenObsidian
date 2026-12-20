@@ -143,6 +143,24 @@ Please note that the example path used in the above examples reflect the FTP pat
 **If any of those features are considered a necessity in your use case, feel free to voice your need by [raising an issue](https://github.com/Nodsoft/MoltenObsidian/issues).**
 
 
+## MongoDB GridFS - [`Nodsoft.MoltenObsidian.Vaults.MongoDB`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.MongoDB)
+
+Use the MongoDB provider to serve an existing GridFS bucket or one folder within it. Register your application's `IMongoDatabase` as a singleton, then add a read-only `IVault`.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
+
+services.AddMoltenObsidianGridFsVault(
+    sp => sp.GetRequiredService<IMongoDatabase>(),
+    bucketName: "handbooks",
+    pathPrefix: "support/");
+```
+
+The first resolution of `IVault` reads file metadata and builds the folders. For example, `support/Guides/Start.md` appears as `Guides/Start.md` in both `Notes` and `Files`. Each call to `OpenReadAsync()` streams the selected revision by ID. Uploading a replacement leaves the current vault unchanged.
+
+See the [GridFS guide](../nodsoft_moltenobsidian_web/vault/Library/Vaults%20Providers/MongoDB.md) for a runnable upload and registration example, filename and MIME type conventions, and how to reopen the vault.
+
 ## In-Memory - [`Nodsoft.MoltenObsidian.Vaults.InMemory`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.InMemory)
 
 ### Description

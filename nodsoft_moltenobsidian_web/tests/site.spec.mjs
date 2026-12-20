@@ -17,6 +17,7 @@ const notes = {
   'Library/Vaults Providers/FTP.md': 'FTP / FTPS Vault Provider',
   'Library/Vaults Providers/HTTP.md': 'HTTP / HTTPS Vault Provider',
   'Library/Vaults Providers/InMemory.md': 'In-Memory Vault Provider',
+  'Library/Vaults Providers/MongoDB.md': 'MongoDB GridFS Vault Provider',
   'Tool/Index.md': 'Molten Obsidian - CLI Tool',
   'Tool/GitHub Wiki Import.md': 'Import a GitHub wiki from the CLI',
   'Tool/Static Site Generation.md': 'Static Site Generation',
