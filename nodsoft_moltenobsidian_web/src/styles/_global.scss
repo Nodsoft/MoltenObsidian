@@ -2,8 +2,8 @@
 @use "mixins" as *;
 @use "sass:color";
 @use "sass:map";
-
-@import "./responsive";
+@use "responsive";
+@use "content";
 
 @import url("https://fonts.googleapis.com/css2?family=Nunito");
 
@@ -79,7 +79,7 @@ body {
 
 main {
   article {
-    @import "content";
+    @include content.article();
   }
   
   &, .main {

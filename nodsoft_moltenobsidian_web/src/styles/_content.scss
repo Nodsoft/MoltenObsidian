@@ -1,136 +1,138 @@
 @use "mixins" as *;
 @use "variables" as *;
 @use "sass:map";
+@use "syntax/csharp";
 
+@mixin -callout-color($name, $color) {
+  background-color: rgba($color, 0.1);
 
-&.landing {
-  @media (min-device-width: map.get($breakpoints, "xl")) {
-    font-size: 20px;
-    line-height: 1.6;
-  }
-  
-  @media (max-device-width: map.get($breakpoints, "xxl")) {
-    .flex-row-xxl {
-      text-align: center;
-    }
-  }
-}
-
-pre {
-  @include code-font();
-  padding: 1em;
-  background-color: rgba(white, 0.05);
-  border-radius: 0.5em;
-  white-space: pre-wrap;
-}
-
-:not(pre) code {
-  @include code-font();
-  
-  color: #e83e8c;
-  text-decoration-color: #e83e8c;
-  background-color: rgba(white, 0.03);
-  padding: 0.25em 0.5em;
-  border-radius: 0.3em;
-}
-
-table, .table {
-  border-collapse: collapse;
-  border-spacing: 0;
-  
-  th, td {
-    padding: 0.5em 1em;
-    border: 1px solid rgba(white, 0.1);
-  }
-}
-
-// Allow long paths and command examples to wrap on narrow screens.
-&:has(> #parameters) {
-  overflow-wrap: anywhere;
-}
-
-#parameters + table {
-  width: 100%;
-  text-align: left;
-
-  code {
-    display: inline-block;
+  &-#{$name} {
+    background-color: rgba($color, 0.1)
   }
 
-  @media (width >= map.get($breakpoints, "sm")) {
-    td:first-child {
-      white-space: nowrap;
-    }
-  }
+  &-#{$name} .markdown-alert-title {
+    color: $color;
 
-  @media (width < map.get($breakpoints, "sm")) {
-    position: relative;
-
-    thead {
-      position: absolute;
-      clip-path: inset(50%);
-    }
-
-    td {
-      display: block;
-    }
-
-    td:first-child {
-      border-bottom: 0;
-      padding-bottom: 0;
-    }
-
-    td:last-child {
-      border-top: 0;
+    svg {
+      fill: $color;
     }
   }
 }
 
-// Callouts / Alerts
-.markdown-alert {
-  @mixin callout-color($name, $color) {
-    background-color: rgba($color, 0.1);
-    
-    &-#{$name} {
-      background-color: rgba($color, 0.1)
+@mixin article {
+  &.landing {
+    @media (min-device-width: map.get($breakpoints, "xl")) {
+      font-size: 20px;
+      line-height: 1.6;
     }
 
-    &-#{$name} .markdown-alert-title {
-      color: $color;
-
-      svg {
-        fill: $color;
+    @media (max-device-width: map.get($breakpoints, "xxl")) {
+      .flex-row-xxl {
+        text-align: center;
       }
     }
   }
 
-  background-color: rgba(white, 0.025);
-  background-blend-mode: lighten;
-  padding: 1.5em;
-  border-radius: 0.5em;
-  margin: 1em 0;
-
-  &-title {
-    display: flex;
-    align-items: center;
-    gap: 0.5em;
-    font-weight: bold;
+  pre {
+    @include code-font();
+    padding: 1em;
+    background-color: rgba(white, 0.05);
+    border-radius: 0.5em;
+    white-space: pre-wrap;
   }
 
-  p:first-child {
-    margin-block-start: 0;
+  :not(pre) code {
+    @include code-font();
+
+    color: #e83e8c;
+    text-decoration-color: #e83e8c;
+    background-color: rgba(white, 0.03);
+    padding: 0.25em 0.5em;
+    border-radius: 0.3em;
   }
 
-  p:last-child {
-    margin-block-end: 0;
+  table, .table {
+    border-collapse: collapse;
+    border-spacing: 0;
+
+    th, td {
+      padding: 0.5em 1em;
+      border: 1px solid rgba(white, 0.1);
+    }
   }
 
-  // Colors
-  @include callout-color("info", rgb(0, 122, 255));
-  @include callout-color("note", rgb(0, 122, 255));
-  @include callout-color("tip", rgb(83, 223, 221));
-}
+  // Allow long paths and command examples to wrap on narrow screens.
+  &:has(> #parameters) {
+    overflow-wrap: anywhere;
+  }
 
-@include code-block-syntax("csharp", "cs") {
-  @import "syntax/csharp";
+  #parameters + table {
+    width: 100%;
+    text-align: left;
+
+    code {
+      display: inline-block;
+    }
+
+    @media (width >= map.get($breakpoints, "sm")) {
+      td:first-child {
+        white-space: nowrap;
+      }
+    }
+
+    @media (width < map.get($breakpoints, "sm")) {
+      position: relative;
+
+      thead {
+        position: absolute;
+        clip-path: inset(50%);
+      }
+
+      td {
+        display: block;
+      }
+
+      td:first-child {
+        border-bottom: 0;
+        padding-bottom: 0;
+      }
+
+      td:last-child {
+        border-top: 0;
+      }
+    }
+  }
+
+  // Callouts / Alerts
+  .markdown-alert {
+    background-color: rgba(white, 0.025);
+    background-blend-mode: lighten;
+    padding: 1.5em;
+    border-radius: 0.5em;
+    margin: 1em 0;
+
+    &-title {
+      display: flex;
+      align-items: center;
+      gap: 0.5em;
+      font-weight: bold;
+    }
+
+    p:first-child {
+      margin-block-start: 0;
+    }
+
+    p:last-child {
+      margin-block-end: 0;
+    }
+
+    // Colors
+    @include -callout-color("info", rgb(0, 122, 255));
+    @include -callout-color("note", rgb(0, 122, 255));
+    @include -callout-color("tip", rgb(83, 223, 221));
+  }
+
+  @include code-block-syntax("csharp", "cs") {
+    @include csharp.highlighting();
+  }
 }
