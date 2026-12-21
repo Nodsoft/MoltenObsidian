@@ -167,6 +167,51 @@ public sealed partial class GridFsVaultTests
         await Assert.That(remaining.Folders.Keys.Single()).IsEqualTo("Guides");
     }
 
+    /// <summary>Two snapshots can each remove a different child without losing the parent on reopen.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RemovingSiblingsFromSeparateVaults_PreservesParentOnce(bool moveLast)
+    {
+        await using var fixture = new Fixture();
+        await fixture.Bucket.UploadFromBytesAsync("support/docs/a.md", [1]);
+        await fixture.Bucket.UploadFromBytesAsync("support/docs/b.md", [2]);
+        IWritableVault first = await GridFsVault.OpenAsync(fixture.Database, BucketName, "support");
+        IWritableVault second = await GridFsVault.OpenAsync(fixture.Database, BucketName, "support");
+
+        await first.DeleteNoteAsync("docs/a.md");
+        if (moveLast)
+            await second.MoveNoteAsync("docs/b.md", "b.md");
+        else
+            await second.DeleteNoteAsync("docs/b.md");
+
+        IVault reopened = await GridFsVault.OpenAsync(fixture.Database, BucketName, "support");
+        await Assert.That(reopened.Folders.Keys.Single()).IsEqualTo("docs");
+        await Assert.That(reopened.Folders["docs"].Files).IsEmpty();
+        await Assert.That(reopened.Files.ContainsKey("b.md")).IsEqualTo(moveLast);
+        await Assert.That(await fixture.Files.CountDocumentsAsync(new BsonDocument("filename", "support/docs/"))).IsEqualTo(1L);
+    }
+
+    /// <summary>A cached marker that disappeared cannot keep a folder alive in GridFS.</summary>
+    [Test]
+    public async Task DeleteLastChild_ReplacesMissingParentMarker()
+    {
+        await using var fixture = new Fixture();
+        IWritableVault vault = await GridFsVault.OpenAsync(fixture.Database, BucketName);
+        await vault.CreateFolderAsync("docs");
+        await vault.WriteNoteAsync("docs/a.md", Stream.Null);
+        var marker = await fixture.Files.Find(new BsonDocument("filename", "docs/")).SingleAsync();
+        await fixture.Bucket.DeleteAsync(marker["_id"]);
+        ObjectId unrelated = await fixture.Bucket.UploadFromBytesAsync("docs/", [42]);
+
+        await vault.DeleteNoteAsync("docs/a.md");
+
+        IVault reopened = await GridFsVault.OpenAsync(fixture.Database, BucketName);
+        await Assert.That(reopened.Folders.Keys.Single()).IsEqualTo("docs");
+        await Assert.That(reopened.Files).IsEmpty();
+        await Assert.That((await fixture.Bucket.DownloadAsBytesAsync(unrelated)).Single()).IsEqualTo((byte)42);
+    }
+
     /// <summary>Only empty entries with a Boolean marker belong to a folder's revision history.</summary>
     [Test]
     public async Task DeleteFolderAsync_PreservesUnrelatedEntriesWithTheSameTrailingSlash()
@@ -255,6 +300,29 @@ public sealed partial class GridFsVaultTests
         await Assert.That(reopened.Files.Keys.Single()).IsEqualTo("support/Guides/Start.md");
     }
 
+    /// <summary>A file occupying the prefix or one of its ancestors blocks all new descendants.</summary>
+    [Test]
+    [Arguments("support/", "support")]
+    [Arguments("products/support/", "products")]
+    [Arguments("products/support/", "products/support")]
+    public async Task Mutations_RejectFileBlockingConfiguredPrefix(string prefix, string blocker)
+    {
+        await using var fixture = new Fixture();
+        await fixture.Bucket.UploadFromBytesAsync(blocker, [42]);
+        IWritableVault vault = await GridFsVault.OpenAsync(fixture.Database, BucketName, prefix);
+        var events = TrackEvents(vault);
+        using var content = new MemoryStream([1]);
+
+        await Assert.That(async () => await vault.WriteFileAsync("Start.md", content)).Throws<IOException>();
+        await Assert.That(async () => await vault.CreateFolderAsync("Empty")).Throws<IOException>();
+
+        await Assert.That(content.Position).IsEqualTo(0L);
+        await Assert.That(events).IsEmpty();
+        await Assert.That(await fixture.Files.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty)).IsEqualTo(1L);
+        IVault reopened = await GridFsVault.OpenAsync(fixture.Database, BucketName);
+        await Assert.That((await reopened.Files[blocker].ReadBytesAsync()).Single()).IsEqualTo((byte)42);
+    }
+
     /// <summary>Another writer's replacement and newly added child are protected from stale writes and deletes.</summary>
     [Test]
     public async Task Mutations_RejectStaleFilesAndSubtrees()
@@ -305,6 +373,31 @@ public sealed partial class GridFsVaultTests
         await Assert.That((await fixture.Bucket.DownloadAsBytesAsync(second)).Single()).IsEqualTo((byte)2);
         IVault reopened = await GridFsVault.OpenAsync(fixture.Database, BucketName, "support");
         await Assert.That((await reopened.Notes["Start.md"].ReadDocumentAsync()).Text).IsEqualTo("external");
+    }
+
+    /// <summary>Even a swap that leaves the previous winner unchanged must invalidate an in-flight write.</summary>
+    [Test]
+    public async Task WriteFileAsync_RejectsHistoricalReplacementDuringUpload()
+    {
+        await using var fixture = new Fixture();
+        const string filename = "Start.md";
+        ObjectId old = await fixture.Bucket.UploadFromBytesAsync(filename, [1]);
+        ObjectId replacement = await fixture.Bucket.UploadFromBytesAsync("other.md", [2]);
+        await fixture.BackdateUploadsAsync();
+        ObjectId latest = await fixture.Bucket.UploadFromBytesAsync(filename, [3]);
+        IWritableVault vault = await GridFsVault.OpenAsync(fixture.Database, BucketName);
+        var updates = TrackEvents(vault);
+        using var source = new RacingUpload(async () =>
+        {
+            await fixture.Bucket.DeleteAsync(old);
+            await fixture.Bucket.RenameAsync(replacement, filename);
+        });
+
+        await Assert.That(async () => await vault.WriteNoteAsync(filename, source)).Throws<IOException>();
+
+        await Assert.That(updates).IsEmpty();
+        await AssertRevisionIdsAsync(fixture, filename, latest, replacement);
+        await Assert.That(await fixture.Chunks.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty)).IsEqualTo(2L);
     }
 
     /// <summary>Concurrent writes through a single instance serialize without duplicating the file or its parents.</summary>

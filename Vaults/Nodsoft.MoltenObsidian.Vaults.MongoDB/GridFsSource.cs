@@ -100,23 +100,22 @@ internal sealed class GridFsSource
 
 	internal IAggregateFluent<BsonDocument> SelectRevisions(IMongoDatabase database)
 		=> Revisions(database, _prefix.Length == 0 ? Filter.Empty : Under(_prefix))
-			.Group<BsonDocument>(new BsonDocument
+			// Stream IDs rather than collecting a potentially oversized BSON array per filename.
+			.Project<BsonDocument>(new BsonDocument
 			{
-				{ "_id", "$filename" },
-				{ "fileId", new BsonDocument("$first", "$_id") },
-				{ "count", new BsonDocument("$sum", 1) },
-				{ "contentType", new BsonDocument("$first", "$metadata.contentType") }
+				{ "filename", 1 },
+				{ "contentType", "$metadata.contentType" }
 			});
 
-	// Only read historical IDs for the path being edited. Include exact ancestor
-	// filenames so an externally-created file cannot be used as a parent folder.
+	// Match ancestors in the full storage path, including every segment of the prefix.
 	internal async Task<Dictionary<string, List<BsonValue>>> GetHistoryAsync(IMongoDatabase database, string path)
 	{
-		var names = new List<string> { Filename(path) };
-		for (int i = path.IndexOf('/'); i >= 0; i = path.IndexOf('/', i + 1))
-			names.Add(Filename(path[..i]));
+		string filename = Filename(path);
+		var names = new List<string> { filename };
+		for (int i = filename.IndexOf('/'); i >= 0; i = filename.IndexOf('/', i + 1))
+			names.Add(filename[..i]);
 
-		var scope = Filter.In("filename", names) | Under(Filename(path) + "/");
+		var scope = Filter.In("filename", names) | Under(filename + "/");
 		var history = new Dictionary<string, List<BsonValue>>(StringComparer.Ordinal);
 		using var cursor = await Revisions(database, scope)
 			.Project<BsonDocument>(new BsonDocument("filename", 1)).ToCursorAsync().ConfigureAwait(false);
@@ -124,7 +123,12 @@ internal sealed class GridFsSource
 		{
 			foreach (var row in cursor.Current)
 			{
-				if (GetKey(row["filename"]) is not { } key) continue;
+				if (row["filename"] is not BsonString name) continue;
+				// The only matches outside the vault are exact files blocking its prefix.
+				// Reject them before GetKey filters out paths outside the prefix.
+				if (!name.Value.StartsWith(_prefix, StringComparison.Ordinal))
+					throw new IOException($"A file blocks the configured GridFS prefix for '{path}'.");
+				if (GetKey(name) is not { } key) continue;
 				if (!history.TryGetValue(key, out var ids)) history.Add(key, ids = []);
 				ids.Add(row["_id"]);
 			}
@@ -132,9 +136,15 @@ internal sealed class GridFsSource
 		return history;
 	}
 
-	internal async Task<bool> FolderExistsAsync(IMongoDatabase database, string path)
+	internal Task<bool> FolderExistsAsync(IMongoDatabase database, string path)
+		=> HasEntryAsync(database, Under(Filename(path) + "/"));
+
+	internal Task<bool> HasFolderMarkerAsync(IMongoDatabase database, string path)
+		=> HasEntryAsync(database, Filter.Eq("filename", Filename(path) + "/"));
+
+	private async Task<bool> HasEntryAsync(IMongoDatabase database, FilterDefinition<BsonDocument> scope)
 	{
-		using var cursor = await Entries(database, Under(Filename(path) + "/"))
+		using var cursor = await Entries(database, scope)
 			.Project<BsonDocument>(new BsonDocument("filename", 1)).ToCursorAsync().ConfigureAwait(false);
 		while (await cursor.MoveNextAsync().ConfigureAwait(false))
 			if (cursor.Current.Any(row => GetKey(row["filename"]) is not null)) return true;

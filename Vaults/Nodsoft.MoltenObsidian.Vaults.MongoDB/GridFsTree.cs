@@ -31,11 +31,18 @@ internal sealed class GridFsTree
 	{
 		foreach (var row in rows)
 		{
-			if (source.GetKey(row["_id"]) is not { } key) continue;
-			string? type = row["contentType"] is BsonString mime && !string.IsNullOrWhiteSpace(mime.Value)
+			if (source.GetKey(row.GetValue("filename", BsonNull.Value)) is not { } key) continue;
+			GridFsEntity? entry = key.EndsWith('/') ? EnsureFolder(key[..^1]) : (GridFsFile?)_files.GetValueOrDefault(key);
+			if (entry?.Revision is { } existing)
+			{
+				// Revisions arrive newest first, possibly across multiple cursor batches.
+				existing.AddOlderId(row["_id"]);
+				continue;
+			}
+			string? type = row.GetValue("contentType", BsonNull.Value) is BsonString mime && !string.IsNullOrWhiteSpace(mime.Value)
 				? mime.Value : null;
-			var revision = new GridFsRevision(row["fileId"], row["count"].AsInt32, type);
-			if (key.EndsWith('/')) EnsureFolder(key[..^1]).Revision = revision;
+			var revision = new GridFsRevision([row["_id"]], type);
+			if (entry is GridFsFolder folder) folder.Revision = revision;
 			else AddFile(key, revision);
 		}
 	}

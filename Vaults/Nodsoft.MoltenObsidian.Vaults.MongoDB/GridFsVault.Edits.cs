@@ -71,14 +71,14 @@ public sealed partial class GridFsVault
 		try
 		{
 			await upload.CloseAsync().ConfigureAwait(false);
-			// Check both the winning revision and the predecessor. An external
-			// publisher might have changed the path while the stream was in flight.
+			// The upload must be the new winner and the entire previous history must
+			// still be present, even if an older revision changed during streaming.
 			var history = await _source.GetHistoryAsync(_bucket.Database, path).ConfigureAwait(false);
 			if (history.Count != 1 || !history.TryGetValue(path, out var ids)
-				|| ids.Count != (previous?.Count ?? 0) + 1 || !ids[0].Equals((BsonValue)upload.Id)
-				|| (previous is not null && !ids[1].Equals(previous.Id)))
+				|| !ids[0].Equals((BsonValue)upload.Id)
+				|| (previous is null ? ids.Count != 1 : !previous.Matches(ids.Skip(1))))
 				throw Stale(path);
-			return new GridFsRevision(upload.Id, ids.Count, previous?.ContentType);
+			return new GridFsRevision(ids, previous?.ContentType);
 		}
 		catch
 		{
@@ -180,13 +180,15 @@ public sealed partial class GridFsVault
 	{
 		var options = new GridFSUploadOptions { Metadata = new BsonDocument(GridFsSource.Marker, true) };
 		var id = await _bucket.UploadFromBytesAsync(_source.Filename(path + "/"), [], options).ConfigureAwait(false);
-		return new GridFsRevision(id, 1);
+		return new GridFsRevision([id]);
 	}
 
 	private async Task PreserveParentAsync(GridFsEntity entity)
 	{
 		var parent = entity.Parent!;
-		if (parent != Root && parent.Revision is null && parent.Files.Count + parent.Subfolders.Count == 1)
+		// Different snapshots can each remove a sibling. Make the parent durable
+		// before removing this child, even if other children are still visible.
+		if (parent != Root && !await _source.HasFolderMarkerAsync(_bucket.Database, parent.Path).ConfigureAwait(false))
 			parent.Revision = await CreateMarkerAsync(parent.Path).ConfigureAwait(false);
 	}
 
@@ -200,7 +202,7 @@ public sealed partial class GridFsVault
 			{
 				if (entry.Revision is not { } revision) continue;
 				expected++;
-				if (!history.TryGetValue(entry.Key, out var ids) || ids.Count != revision.Count || !ids[0].Equals(revision.Id))
+				if (!history.TryGetValue(entry.Key, out var ids) || !revision.Matches(ids))
 					throw Stale(entry.Path);
 			}
 		}

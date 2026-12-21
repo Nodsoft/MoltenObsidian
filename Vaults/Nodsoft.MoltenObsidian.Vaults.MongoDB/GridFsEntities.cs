@@ -5,8 +5,15 @@ using Nodsoft.MoltenObsidian.Vault;
 
 namespace Nodsoft.MoltenObsidian.Vaults.MongoDB;
 
-// Keep the winning ID and history size, without downloading historical IDs at open.
-internal sealed record GridFsRevision(BsonValue Id, int Count, string? ContentType = null);
+// The first ID pins reads. Keep every older ID too, so a replacement cannot hide
+// behind an unchanged revision count and winner. Only the tree loader appends IDs.
+internal sealed class GridFsRevision(List<BsonValue> ids, string? contentType = null)
+{
+	internal BsonValue Id => ids[0];
+	internal string? ContentType { get; } = contentType;
+	internal void AddOlderId(BsonValue id) => ids.Add(id);
+	internal bool Matches(IEnumerable<BsonValue> history) => ids.SequenceEqual(history);
+}
 
 internal abstract class GridFsEntity(IVault vault, string path, GridFsFolder? parent) : IVaultEntity
 {

@@ -199,6 +199,36 @@ public sealed partial class GridFsVaultTests
         await Assert.That(reopened.Notes.ContainsKey("final.md")).IsEqualTo(externalPath == "final.md");
     }
 
+    /// <summary>Replacing an older revision leaves the winner and count unchanged but invalidates destructive edits.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DeleteNoteOrMoveFolder_ReplacedHistoricalRevisionRejectsStaleEdit(bool moveFolder)
+    {
+        await using var fixture = new Fixture();
+        const string filename = "support/draft/Start.md";
+        ObjectId old = await fixture.Bucket.UploadFromBytesAsync(filename, [1]);
+        ObjectId replacement = await fixture.Bucket.UploadFromBytesAsync("archive/Start.md", [2]);
+        await fixture.BackdateUploadsAsync();
+        ObjectId latest = await fixture.Bucket.UploadFromBytesAsync(filename, [3]);
+        IWritableVault vault = await GridFsVault.OpenAsync(fixture.Database, BucketName, "support");
+        var updates = TrackEvents(vault);
+        await fixture.Bucket.DeleteAsync(old);
+        await fixture.Bucket.RenameAsync(replacement, filename);
+
+        if (moveFolder)
+            await Assert.That(async () => await vault.MoveFolderAsync("draft", "final")).Throws<IOException>();
+        else
+            await Assert.That(async () => await vault.DeleteNoteAsync("draft/Start.md")).Throws<IOException>();
+
+        await Assert.That(updates).IsEmpty();
+        await Assert.That(vault.Notes.Keys.Single()).IsEqualTo("draft/Start.md");
+        await Assert.That((await vault.Notes["draft/Start.md"].ReadBytesAsync()).Single()).IsEqualTo((byte)3);
+        await AssertRevisionIdsAsync(fixture, filename, latest, replacement);
+        await Assert.That((await fixture.Bucket.DownloadAsBytesAsync(replacement)).Single()).IsEqualTo((byte)2);
+        await Assert.That(await fixture.Files.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty)).IsEqualTo(2L);
+    }
+
     /// <summary>New children under either subtree prevent a stale folder move before any file is renamed.</summary>
     [Test]
     [Arguments("draft/new.md")]

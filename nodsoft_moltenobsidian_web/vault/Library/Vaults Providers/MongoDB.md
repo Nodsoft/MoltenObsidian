@@ -101,7 +101,7 @@ For these files, `vault.GetFolder("Guides")` contains both the note and the imag
 
 Use relative paths without backslashes, empty segments, `.` or `..`. The editing methods also accept one leading slash relative to the vault root. An invalid prefix raises `ArgumentException`. The provider skips malformed filenames. If one path names both a file and a folder, as in `Guides` and `Guides/Start.md`, opening the vault raises `InvalidDataException`.
 
-The provider infers folders from filenames. To preserve an empty folder, it writes a zero-byte GridFS entry with a trailing slash and `metadata.moltenObsidianFolder` set to the Boolean `true`. For example, a marker named `support/Guides/` represents the `Guides` folder and stays out of `Files`.
+The provider infers folders from filenames. It preserves empty folders with a zero-byte GridFS entry whose name ends in a slash and whose `metadata.moltenObsidianFolder` flag is the Boolean `true`. For example, a marker named `support/Guides/` represents the `Guides` folder and stays out of `Files`. Before deleting a child or moving it to another folder, the vault ensures its original parent has a marker, even if other children are still visible. The vault root needs no marker.
 
 ## Read attachments and content types
 
@@ -129,9 +129,9 @@ A move or deletion spanning multiple revisions can fail partway through. The vau
 
 ## Reopen after external changes
 
-Each vault keeps its own selection of revision IDs. External uploads, including writes through another vault instance, leave that selection unchanged and raise no events. If a selected revision disappears, reading it reports the affected vault path and never switches to another revision.
+Each vault keeps the ordered revision IDs for each file and folder marker in memory. External uploads, including writes through another vault instance, leave that selection unchanged and raise no events. If a selected revision disappears, reading it reports the affected vault path and never switches to another revision.
 
-An edit raises `IOException` if it detects a change to the latest revision or an unexpected new child in the affected subtree. Reopen the vault and review the current contents before retrying. Opening a fresh vault directly leaves the registered singleton unchanged.
+An edit raises `IOException` if it detects a change to the revision history, even if only an older revision was replaced, or an unexpected child in the affected subtree. Edits also check for files blocking the configured prefix or its parent folders. For example, a file named `support` prevents creating `support/Guides/Start.md`. Resolve any conflict and reopen the vault before retrying. Opening a fresh vault directly leaves the registered singleton unchanged.
 
 ```csharp
 using Nodsoft.MoltenObsidian.Vaults.MongoDB;
