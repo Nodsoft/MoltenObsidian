@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>Writable MongoDB GridFS vault provider for Molten Obsidian</Description>
+		<PackageTags>$(CommonPackageTags), mongodb, gridfs</PackageTags>
+		<UnsupportedOSPlatform>browser</UnsupportedOSPlatform>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="MongoDB.Driver" Version="3.9.0" />
+		<PackageReference Include="MimeTypes" Version="2.5.2" PrivateAssets="all" />
+	</ItemGroup>
+</Project>

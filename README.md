@@ -82,8 +82,10 @@ Now, let's take it further.
 ### Vault sources (see: [Vaults](/Vaults))
 Molten Obsidian is designed with extensibility at its core, and allows you to implement your own Vault source. Should the [**existing reference Vault providers**](/Vaults) not be suitable for your Vault storage needs, you can provide your own implementation. 
 
+For notes and attachments stored in MongoDB, install `Nodsoft.MoltenObsidian.Vaults.MongoDB`. The [GridFS provider guide](nodsoft_moltenobsidian_web/vault/Library/Vaults%20Providers/MongoDB.md) shows how to publish a note with the MongoDB driver and how to edit a handbook through `IWritableVault`.
+
 **A few examples of additional stores you can implement:**
- - Database store (xSQL, MongoDB, etc...)
+ - SQL databases
  - Over-the-wire/Network-based (NFS, etc...)
  - VCS-based (Git repo)
 
@@ -246,6 +248,23 @@ dotnet test --project Nodsoft.MoltenObsidian.Tests --framework net11.0
 Microsoft.Testing.Platform options go directly after `dotnet test`; no `--` separator is needed.
 For coverage, add `--coverage --coverage-output-format cobertura`.
 The shared build workflow uses the same runner and rejects runs that discover no tests before NuGet publication.
+
+### MongoDB integration tests
+
+The GridFS integration tests skip when `MOLTENOBSIDIAN_MONGODB_URI` is unset. Use an isolated MongoDB server for these tests. The test account must be able to create and drop temporary databases named `moltenobsidian_test_<guid>`, create indexes and read and write GridFS files and chunks.
+
+The Linux CI job uses MongoDB 8.0. To start a disposable server locally, run this command in a separate terminal and leave it running until the tests finish.
+
+```sh
+docker run --rm --publish 127.0.0.1:27017:27017 mongo:8.0
+```
+
+Once MongoDB is listening on port 27017, run the following in PowerShell from the repository root.
+
+```powershell
+$env:MOLTENOBSIDIAN_MONGODB_URI = "mongodb://127.0.0.1:27017"
+dotnet test --project Nodsoft.MoltenObsidian.Tests --treenode-filter '/*/*/GridFsVaultTests/*'
+```
 
 ### Astro documentation site
 

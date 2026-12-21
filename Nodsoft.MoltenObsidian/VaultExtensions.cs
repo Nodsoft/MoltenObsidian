@@ -250,7 +250,7 @@ public static class VaultExtensions
 	public static async ValueTask<IVaultNote> WriteNoteAsync(this IWritableVault vault, string path, byte[] content)
 	{
 		await using MemoryStream ms = new(content);
-		return (IVaultNote)await vault.WriteFileAsync(path, ms);
+		return await vault.WriteNoteAsync(path, ms);
 	}
 	
 	/// <summary>
