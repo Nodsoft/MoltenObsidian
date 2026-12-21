@@ -143,6 +143,31 @@ Please note that the example path used in the above examples reflect the FTP pat
 **If any of those features are considered a necessity in your use case, feel free to voice your need by [raising an issue](https://github.com/Nodsoft/MoltenObsidian/issues).**
 
 
+## SFTP - [`Nodsoft.MoltenObsidian.Vaults.Sftp`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.Sftp)
+
+Server-side apps can read a vault over SSH using a read-only SFTP account. Run `moltenobsidian manifest generate ./Handbook` locally. Upload the listed files under the remote root, preserving their paths, then upload `moltenobsidian.manifest.json` to that root.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+
+services.AddMoltenObsidianSftpVault(options =>
+{
+    options.Host = "docs.example.org";
+    options.Port = 22;
+    options.Username = "docs-reader";
+    options.RootPath = "/srv/handbook";
+    options.HostKeyFingerprint = trustedFingerprint;
+    options.PrivateKeyPath = keyPath;
+});
+```
+
+Obtain the server's `SHA256:` host key fingerprint from its administrator over a trusted channel. Use the local path to an OpenSSH private key, or set `Password` instead using your secret store.
+
+The read-only singleton `IVault` lists only files in the manifest. For a trusted editor, use `AddMoltenObsidianWritableSftpVault` with a separate write-enabled account. This registers one `WritableSftpRemoteVault` as both `IVault` and `IWritableVault`. It scans the remote directory, including unpublished files, and creates an empty manifest only when the root is completely empty.
+
+Both modes reuse the SSH connection and reject symbolic links. Confine each account to the vault on the server. Dispose each stream returned by `OpenReadAsync()`. Edits change remote files immediately. Regenerate and upload the manifest separately, then reopen read-only vaults to refresh their trees. See the [SFTP guide](../nodsoft_moltenobsidian_web/vault/Library/Vaults%20Providers/SFTP.md) for examples and overwrite behavior.
+
+
 ## In-Memory - [`Nodsoft.MoltenObsidian.Vaults.InMemory`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.InMemory)
 
 ### Description

@@ -14,6 +14,7 @@
 		<Project Path="Vaults\Nodsoft.MoltenObsidian.Vaults.Ftp\Nodsoft.MoltenObsidian.Vaults.Ftp.csproj" />
 		<Project Path="Vaults\Nodsoft.MoltenObsidian.Vaults.Http\Nodsoft.MoltenObsidian.Vaults.Http.csproj" />
 		<Project Path="Vaults\Nodsoft.MoltenObsidian.Vaults.InMemory\Nodsoft.MoltenObsidian.Vaults.InMemory.csproj" />
+		<Project Path="Vaults\Nodsoft.MoltenObsidian.Vaults.Sftp\Nodsoft.MoltenObsidian.Vaults.Sftp.csproj" />
 
 		<File Path="Vaults\Directory.Build.props" />
 		<File Path="Vaults\README.md" />

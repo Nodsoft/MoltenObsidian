@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<Description>Read-only and writable SFTP vault providers for Molten Obsidian</Description>
+		<PackageTags>$(CommonPackageTags), sftp, ssh</PackageTags>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\Nodsoft.MoltenObsidian.Manifest\Nodsoft.MoltenObsidian.Manifest.csproj" />
+		<PackageReference Include="Tmds.Ssh" Version="0.90.2" />
+		<PackageReference Include="MimeTypes" Version="2.5.2" PrivateAssets="all" />
+	</ItemGroup>
+</Project>

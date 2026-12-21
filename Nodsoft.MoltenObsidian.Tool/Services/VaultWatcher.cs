@@ -26,7 +26,7 @@ internal static class VaultWatcher
 
 		async ValueTask OnVaultUpdateAsync(object sender, VaultUpdateEventArgs args)
 		{
-			if (args.Entity.Path is RemoteVaultManifest.ManifestFileName)
+			if (args.Path is RemoteVaultManifest.ManifestFileName)
 			{
 				AnsiConsole.MarkupLine("[grey]Manifest update detected. Ignoring...[/]");
 				return;
@@ -34,7 +34,7 @@ internal static class VaultWatcher
 
 			try
 			{
-				AnsiConsole.MarkupLineInterpolated($"[grey]Vault update detected (Entity name: [/]{args.Entity.Path}[grey], Change type: [/]{args.Type})");
+				AnsiConsole.MarkupLineInterpolated($"[grey]Vault update detected (Entity name: [/]{args.Path}[grey], Change type: [/]{args.Type})");
 				AnsiConsole.MarkupLineInterpolated($"[blue]Regenerating {target}...[/]");
 				await RegenerateAsync(regenerate, ct);
 			}

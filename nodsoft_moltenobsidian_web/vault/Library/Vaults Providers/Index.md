@@ -6,6 +6,7 @@ The library comes with several vault providers out of the box, to cover most mai
 - [[Filesystem]] ([`Nodsoft.MoltenObsidian.Vaults.FileSystem`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.FileSystem))
 - [[HTTP]] ([`Nodsoft.MoltenObsidian.Vaults.Http`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.Http))
 - [[FTP]] ([`Nodsoft.MoltenObsidian.Vaults.Ftp`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.Ftp))
+- [[SFTP]] ([`Nodsoft.MoltenObsidian.Vaults.Sftp`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.Sftp))
 - [[InMemory]] ([`Nodsoft.MoltenObsidian.Vaults.InMemory`](https://www.nuget.org/packages/Nodsoft.MoltenObsidian.Vaults.InMemory))
 
 ## Implementing your own

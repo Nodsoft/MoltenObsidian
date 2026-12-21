@@ -3,19 +3,34 @@ using System.Text;
 using Nodsoft.MoltenObsidian.Vault;
 using Nodsoft.MoltenObsidian.Vaults.FileSystem;
 using Nodsoft.MoltenObsidian.Vaults.InMemory;
+#if NET11_0_OR_GREATER
+using Nodsoft.MoltenObsidian.Tests.Vaults.Sftp;
+using Nodsoft.MoltenObsidian.Vaults.Sftp;
+#endif
 
 namespace Nodsoft.MoltenObsidian.Tests.Vaults;
 
 /// <summary>Verifies the move contract across all writable vault providers.</summary>
 public sealed class VaultMoveTests
 {
-    /// <summary>Moving a subtree updates every index and parent reference.</summary>
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task MoveFolder_UpdatesDescendantsAndHierarchy(bool fileSystem)
+    /// <summary>Writable providers available on the current target framework.</summary>
+    public enum Provider
     {
-        using var fixture = await MoveFixture.CreateAsync(fileSystem);
+        /// <summary>In-memory vault.</summary>
+        InMemory,
+        /// <summary>Local filesystem vault.</summary>
+        FileSystem,
+#if NET11_0_OR_GREATER
+        /// <summary>Loopback SFTP vault.</summary>
+        Sftp,
+#endif
+    }
+
+    /// <summary>Moving a subtree updates every index and parent reference.</summary>
+    [Test, MatrixDataSource]
+    public async Task MoveFolder_UpdatesDescendantsAndHierarchy(Provider provider)
+    {
+        using var fixture = await MoveFixture.CreateAsync(provider);
         IWritableVault vault = fixture.Vault;
         IVaultFolder oldParent = vault.Folders["source"];
         IVaultFolder child = vault.Folders["source/tree/child"];
@@ -52,14 +67,10 @@ public sealed class VaultMoveTests
     }
 
     /// <summary>Files and notes can move between folders and the root without losing content.</summary>
-    [Test]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(false, true)]
-    [Arguments(true, true)]
-    public async Task MoveFileOrNote_PreservesContentAndUpdatesParents(bool fileSystem, bool note)
+    [Test, MatrixDataSource]
+    public async Task MoveFileOrNote_PreservesContentAndUpdatesParents(Provider provider, bool note)
     {
-        using var fixture = await MoveFixture.CreateAsync(fileSystem);
+        using var fixture = await MoveFixture.CreateAsync(provider);
         IWritableVault vault = fixture.Vault;
         string source = note ? "source/tree/child/note.md" : "source/tree/child/asset.bin";
         string destination = note ? "target/renamed.MD" : "renamed.bin";
@@ -87,12 +98,10 @@ public sealed class VaultMoveTests
     }
 
     /// <summary>File moves across Markdown extensions keep note types and indexes consistent.</summary>
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task MoveFile_ChangingExtensionUpdatesNoteTypeAndIndex(bool fileSystem)
+    [Test, MatrixDataSource]
+    public async Task MoveFile_ChangingExtensionUpdatesNoteTypeAndIndex(Provider provider)
     {
-        using var fixture = await MoveFixture.CreateAsync(fileSystem);
+        using var fixture = await MoveFixture.CreateAsync(provider);
         IWritableVault vault = fixture.Vault;
         IVaultFile note = await vault.MoveFileAsync("source/tree/child/asset.bin", "target/asset.MD");
         await Assert.That(note).IsAssignableTo<IVaultNote>();
@@ -110,23 +119,19 @@ public sealed class VaultMoveTests
     }
 
     /// <summary>Moving an empty file, including changing its type, preserves its zero length.</summary>
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task MoveFile_EmptyContentIsPreserved(bool fileSystem)
+    [Test, MatrixDataSource]
+    public async Task MoveFile_EmptyContentIsPreserved(Provider provider)
     {
-        using var fixture = await MoveFixture.CreateAsync(fileSystem);
+        using var fixture = await MoveFixture.CreateAsync(provider);
         await fixture.Vault.MoveFileAsync("empty.bin", "target/empty.MD");
         await Assert.That(await ReadAsync(fixture.Vault.Notes["target/empty.MD"])).IsEqualTo("");
     }
 
     /// <summary>Entities created through the writable API can be moved immediately.</summary>
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Move_NewlyWrittenEntitiesKeepCanonicalReferences(bool fileSystem)
+    [Test, MatrixDataSource]
+    public async Task Move_NewlyWrittenEntitiesKeepCanonicalReferences(Provider provider)
     {
-        using var fixture = await MoveFixture.CreateAsync(fileSystem);
+        using var fixture = await MoveFixture.CreateAsync(provider);
         IWritableVault vault = fixture.Vault;
         await vault.CreateFolderAsync("new/nested/folder");
         using MemoryStream content = new(Encoding.UTF8.GetBytes("new content"));
@@ -142,12 +147,10 @@ public sealed class VaultMoveTests
     }
 
     /// <summary>Destination collisions never overwrite the existing source or destination.</summary>
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Move_ExistingDestinationsNeverOverwrite(bool fileSystem)
+    [Test, MatrixDataSource]
+    public async Task Move_ExistingDestinationsNeverOverwrite(Provider provider)
     {
-        using var fixture = await MoveFixture.CreateAsync(fileSystem);
+        using var fixture = await MoveFixture.CreateAsync(provider);
         IWritableVault vault = fixture.Vault;
         var updates = TrackMoves(vault);
         const string note = "source/tree/child/note.md";
@@ -164,12 +167,10 @@ public sealed class VaultMoveTests
     }
 
     /// <summary>Missing sources and parents fail without changing the vault.</summary>
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Move_MissingSourceOrParentLeavesVaultUnchanged(bool fileSystem)
+    [Test, MatrixDataSource]
+    public async Task Move_MissingSourceOrParentLeavesVaultUnchanged(Provider provider)
     {
-        using var fixture = await MoveFixture.CreateAsync(fileSystem);
+        using var fixture = await MoveFixture.CreateAsync(provider);
         IWritableVault vault = fixture.Vault;
         var updates = TrackMoves(vault);
         await Assert.That(async () => await vault.MoveFileAsync("missing.bin", "new.bin")).ThrowsExactly<FileNotFoundException>();
@@ -184,12 +185,10 @@ public sealed class VaultMoveTests
     }
 
     /// <summary>Invalid paths and attempts to move a folder inside itself are rejected.</summary>
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Move_InvalidPathsAndDescendantMovesAreRejected(bool fileSystem)
+    [Test, MatrixDataSource]
+    public async Task Move_InvalidPathsAndDescendantMovesAreRejected(Provider provider)
     {
-        using var fixture = await MoveFixture.CreateAsync(fileSystem);
+        using var fixture = await MoveFixture.CreateAsync(provider);
         IWritableVault vault = fixture.Vault;
         var updates = TrackMoves(vault);
         string?[] invalidPaths = [null, "", " ", "/", "//target", "../outside", "target/../outside", "target/./new", "target//new", "target/", "C:/outside", @"target\new", "bad\0name", "target/new."];
@@ -214,7 +213,7 @@ public sealed class VaultMoveTests
     [Test]
     public async Task InMemory_SetupSuppressesMoveNotifications()
     {
-        using var fixture = await MoveFixture.CreateAsync(false);
+        using var fixture = await MoveFixture.CreateAsync(Provider.InMemory);
         var vault = (InMemoryVault)fixture.Vault;
         vault.Setup = true;
         var updates = TrackMoves(vault);
@@ -228,7 +227,7 @@ public sealed class VaultMoveTests
     [Test]
     public async Task FileSystem_ExternalRenameUpdatesDescendantsAndEmitsOneMove()
     {
-        using var fixture = await MoveFixture.CreateAsync(true);
+        using var fixture = await MoveFixture.CreateAsync(Provider.FileSystem);
         IWritableVault vault = fixture.Vault;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var updates = TrackMoves(vault);
@@ -263,12 +262,12 @@ public sealed class VaultMoveTests
         return await reader.ReadToEndAsync();
     }
 
-    private sealed class MoveFixture(IWritableVault vault, string? directoryPath) : IDisposable
+    private sealed class MoveFixture(IWritableVault vault, string? directoryPath, IDisposable? server = null) : IDisposable
     {
         public IWritableVault Vault { get; } = vault;
         public string? DirectoryPath { get; } = directoryPath;
 
-        public static async Task<MoveFixture> CreateAsync(bool fileSystem)
+        public static async Task<MoveFixture> CreateAsync(Provider provider)
         {
             string[] folders = ["source/tree/child", "source/treehouse", "target"];
             var files = new Dictionary<string, string>
@@ -277,13 +276,35 @@ public sealed class VaultMoveTests
                 ["source/tree/child/asset.bin"] = "binary content",
                 ["empty.bin"] = ""
             };
-            if (fileSystem)
+            async Task PopulateDirectoryAsync(string path)
             {
-                string path = Path.Join(Path.GetTempPath(), "MoltenObsidian-Move-" + Guid.NewGuid().ToString("N"));
                 foreach (string folder in folders) Directory.CreateDirectory(Path.Join(path, folder));
                 foreach (var file in files) await File.WriteAllTextAsync(Path.Join(path, file.Key), file.Value);
+            }
+
+            if (provider == Provider.FileSystem)
+            {
+                string path = Path.Join(Path.GetTempPath(), "MoltenObsidian-Move-" + Guid.NewGuid().ToString("N"));
+                await PopulateDirectoryAsync(path);
                 return new(FileSystemVault.FromDirectory(new(path)), path);
             }
+#if NET11_0_OR_GREATER
+            if (provider == Provider.Sftp)
+            {
+                var sftp = new SftpServerFixture(writable: true);
+                try
+                {
+                    await PopulateDirectoryAsync(sftp.VaultDirectory);
+                    var remote = await WritableSftpRemoteVault.OpenAsync(sftp.Options(), TestContext.Current!.Execution.CancellationToken);
+                    return new(remote, sftp.VaultDirectory, sftp);
+                }
+                catch
+                {
+                    await sftp.DisposeAsync();
+                    throw;
+                }
+            }
+#endif
             var memory = new InMemoryVault("Move tests", setup: true);
             foreach (string folder in folders) await memory.CreateFolderAsync(folder);
             foreach (var file in files)
@@ -306,7 +327,8 @@ public sealed class VaultMoveTests
         {
             if (Vault is IDisposable disposable) disposable.Dispose();
             foreach (IDisposable file in Vault.Files.Values.OfType<IDisposable>()) file.Dispose();
-            if (DirectoryPath is not null) Directory.Delete(DirectoryPath, recursive: true);
+            if (server is not null) server.Dispose();
+            else if (DirectoryPath is not null) Directory.Delete(DirectoryPath, recursive: true);
         }
     }
 }
