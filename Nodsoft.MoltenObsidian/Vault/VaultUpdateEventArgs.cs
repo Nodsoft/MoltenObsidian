@@ -17,7 +17,7 @@ public class VaultUpdateEventArgs(UpdateType type, IVaultEntity entity) : EventA
     public UpdateType Type { get; } = type;
 
     /// <summary>
-    /// Gets the entity that was updated.
+    /// Gets the live entity. Its path may have changed since this update.
     /// </summary>
     public IVaultEntity Entity { get; } = entity;
     
@@ -31,6 +31,12 @@ public class VaultUpdateEventArgs(UpdateType type, IVaultEntity entity) : EventA
         IVaultFile => EntityType.File,
         _ => throw new ArgumentOutOfRangeException(nameof(entity), "Invalid entity type.")
     };
+
+    /// <summary>
+    /// Gets the vault-relative path captured when the update occurred.
+    /// A move records its destination, even if the entity moves again before delivery.
+    /// </summary>
+    public string Path { get; } = entity.Path;
 }
 
 /// <summary>
