@@ -29,7 +29,7 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 	{
 		public readonly TaskCompletionSource Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		public int Pending;
-		public Exception? Error;
+		public List<Exception>? Errors;
 	}
 
 	private async Task DispatchAsync()
@@ -44,7 +44,7 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 			foreach (var handler in Delegate.EnumerateInvocationList(current.Handlers))
 			{
 				try { await handler(this, current.Args).ConfigureAwait(false); }
-				catch (Exception error) { batch.Error ??= error; }
+				catch (Exception error) { (batch.Errors ??= []).Add(error); }
 			}
 			_dispatching.Value = null;
 			lock (_notifications)
@@ -52,7 +52,8 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 				_notifications.Dequeue();
 				if (--batch.Pending == 0)
 				{
-					if (batch.Error is { } error) batch.Completion.SetException(error);
+					if (batch.Errors is { } errors)
+						batch.Completion.SetException(errors.Count == 1 ? errors[0] : new AggregateException(errors));
 					else batch.Completion.SetResult();
 				}
 				if (_notifications.Count == 0) return;
@@ -105,15 +106,29 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 	{
 		List<VaultUpdateEventArgs> changes = [];
 		await _mutations.WaitAsync().ConfigureAwait(false);
+		T result;
 		try
 		{
-			return await _sftp.ExecuteAsync(() => operation(changes)).ConfigureAwait(false);
+			result = await _sftp.ExecuteAsync(() => operation(changes)).ConfigureAwait(false);
 		}
-		finally
+		catch (Exception mutationError)
 		{
-			bool startDispatcher = false;
-			Task delivery = Task.CompletedTask;
-			lock (_notifications)
+			// Partial deletions still need delivery. A handler failure must not hide the storage error.
+			try { await FinishMutationAsync(changes).ConfigureAwait(false); }
+			catch (Exception deliveryError) { throw new AggregateException(mutationError, deliveryError); }
+			throw;
+		}
+		await FinishMutationAsync(changes).ConfigureAwait(false);
+		return result;
+	}
+
+	private Task FinishMutationAsync(List<VaultUpdateEventArgs> changes)
+	{
+		bool startDispatcher = false;
+		Task delivery = Task.CompletedTask;
+		lock (_notifications)
+		{
+			try
 			{
 				if (changes.Count > 0 && VaultUpdate is { } handlers)
 				{
@@ -128,12 +143,15 @@ public sealed class WritableSftpRemoteVault : SftpRemoteVault, IWritableVault
 					foreach (var change in changes)
 						_notifications.Enqueue(new(handlers, change, batch));
 				}
+			}
+			finally
+			{
 				// Publish in commit order, but let handlers reenter before dispatching.
 				_mutations.Release();
 			}
-			if (startDispatcher) _ = DispatchAsync();
-			await delivery.ConfigureAwait(false);
 		}
+		if (startDispatcher) _ = DispatchAsync();
+		return delivery;
 	}
 
 	/// <inheritdoc />

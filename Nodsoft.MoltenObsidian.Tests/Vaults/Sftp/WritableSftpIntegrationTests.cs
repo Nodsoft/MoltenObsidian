@@ -194,6 +194,29 @@ public sealed class WritableSftpIntegrationTests
 		await Assert.That(File.Exists(Path.Join(server.VaultDirectory, Note))).IsFalse();
 	}
 
+	/// <summary>A nested move preserves the path of the original Add while both events refer to the moved note.</summary>
+	[Test]
+	public async Task Notifications_ReentrantMovePreservesEachCommittedPath()
+	{
+		await using var server = new SftpServerFixture(writable: true);
+		using var vault = await WritableSftpRemoteVault.OpenAsync(server.Options(), Cancellation);
+		List<VaultUpdateEventArgs> events = [];
+		vault.VaultUpdate += async (_, e) =>
+		{
+			if (e.Type == UpdateType.Add) await vault.MoveNoteAsync(e.Path, "B.md");
+		};
+		vault.VaultUpdate += (_, e) => { events.Add(e); return ValueTask.CompletedTask; };
+
+		using MemoryStream content = new("draft"u8.ToArray());
+		await vault.WriteNoteAsync("A.md", content).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+		await Assert.That(events.Select(e => (e.Type, e.Path)).SequenceEqual([
+			(UpdateType.Add, "A.md"), (UpdateType.Move, "B.md")
+		])).IsTrue();
+		await Assert.That(events[0].Entity).IsSameReferenceAs(vault.Notes["B.md"]);
+		await Assert.That(events[1].Entity).IsSameReferenceAs(vault.Notes["B.md"]);
+		await Assert.That(events[0].Entity.Path).IsEqualTo("B.md");
+	}
+
 	/// <summary>A failing subscriber cannot strand queued notifications or block future dispatch.</summary>
 	[Test]
 	public async Task Notifications_SubscriberFailureStillDrainsQueue()
@@ -265,6 +288,8 @@ public sealed class WritableSftpIntegrationTests
 		using MemoryStream content = new("replacement"u8.ToArray());
 		var error = await Assert.That(async () => await vault.WriteNoteAsync("note.md", content)).ThrowsExactly<IOException>();
 		await Assert.That(error!.ToString()).DoesNotContain(Root);
+		await Assert.That(server.FailNextRenameTo).IsNull();
+		await Assert.That(server.Access.Renames).IsEqualTo(2);
 		await Assert.That(File.ReadAllText(file)).IsEqualTo("original");
 		await Assert.That(Directory.GetFileSystemEntries(server.VaultDirectory)).IsEquivalentTo([file]);
 		await Assert.That(vault.Notes["note.md"]).IsSameReferenceAs(original);
@@ -456,6 +481,32 @@ public sealed class WritableSftpIntegrationTests
 		await Assert.That(Directory.GetFileSystemEntries(Path.Join(server.VaultDirectory, "Guides"))).IsEmpty();
 		await Assert.That(events.Single().Entity).IsSameReferenceAs(removed);
 		await Assert.That(events.Single().Type).IsEqualTo(UpdateType.Remove);
+	}
+
+	/// <summary>A subscriber failure during a partial deletion preserves the original storage error first.</summary>
+	[Test]
+	[Arguments(false)]
+	[Arguments(true)]
+	public async Task DeleteFolder_PartialFailureAndSubscriberFailureReportBothErrors(bool reentrant)
+	{
+		await using var server = new SftpServerFixture(writable: true) { FailRemoveDirectory = Root + "/Guides" };
+		Directory.CreateDirectory(Path.Join(server.VaultDirectory, "Guides"));
+		File.WriteAllText(Path.Join(server.VaultDirectory, Note), "draft");
+		using var vault = await WritableSftpRemoteVault.OpenAsync(server.Options(), Cancellation);
+		var subscriberError = new InvalidOperationException("Subscriber failed.");
+		vault.VaultUpdate += async (_, e) =>
+		{
+			if (e.Type == UpdateType.Add) await vault.DeleteFolderAsync("Guides");
+			if (e.Type == UpdateType.Remove) throw subscriberError;
+		};
+
+		Task mutation = reentrant ? vault.CreateFolderAsync("Trigger").AsTask() : vault.DeleteFolderAsync("Guides").AsTask();
+		var error = await Assert.That(async () => await mutation.WaitAsync(TimeSpan.FromSeconds(10), Cancellation))
+			.ThrowsExactly<AggregateException>();
+		await Assert.That(error!.InnerExceptions.Count).IsEqualTo(2);
+		await Assert.That(error.InnerExceptions[0]).IsTypeOf<IOException>();
+		await Assert.That(error.InnerExceptions[1]).IsSameReferenceAs(subscriberError);
+		await Assert.That(vault.Folders["Guides"].Files).IsEmpty();
 	}
 
 	/// <summary>Concurrent uploads and reads share one connection. A new scan sees all successful writes.</summary>

@@ -40,7 +40,7 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable, IDi
 	public string? CaseInsensitiveDirectory { get; set; }
 	public bool DenyWrites { get; set; }
 	public bool OmitOwnership { get; set; }
-	public PosixAccess? Access { get; init; }
+	public PosixAccess Access { get; init; } = new();
 	public string VaultDirectory => Path.GetFullPath(Path.Join(_storage!.FullName, Root));
 	public ConcurrentQueue<string> Opens { get; } = new();
 	public Dictionary<string, byte[]> Files { get; } = new()
@@ -151,7 +151,8 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable, IDi
 		if (_disk is not null)
 		{
 			var attributes = _disk.GetAttributes(path, followLinks);
-			Access?.Apply(path, attributes);
+			Access.Apply(path, attributes);
+			if (OmitOwnership) attributes.UserId = attributes.GroupId = null;
 			return attributes;
 		}
 		if (path is "/" or "/srv" or Root or Root + "/Guides") return new() { Permissions = 0x41ED };
@@ -166,27 +167,28 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable, IDi
 		Opens.Enqueue(path);
 		if (_disk is null) return new Handle(FindFile(path), path == FailRead);
 		var handle = _disk.OpenFile(path, flags, attributes);
-		if (Access is null) return handle;
 		if (flags.HasFlag(SftpOpenFlags.Create))
-			Access.Files[path] = ((attributes?.Permissions ?? 0x1B6u) & 0x1C0u, 1000); // Apply umask 0077.
+			Access.Files[path] = ((attributes?.Permissions ?? 0x1B6u) & 0x1C0u, 1000, 1000); // Apply umask 0077.
 		return new PosixHandle(handle, path, Access);
 	}
 
 	// Simulate POSIX permissions across OPEN, FSTAT, FSETSTAT, LSTAT and RENAME on any host OS.
 	internal sealed class PosixAccess
 	{
-		public Dictionary<string, (uint Mode, uint Group)> Files { get; } = [];
+		public ConcurrentDictionary<string, (uint Mode, uint Owner, uint Group)> Files { get; } = new();
 		public bool IgnoreMode { get; init; }
+		public bool IgnoreOwner { get; init; }
 		public bool IgnoreGroup { get; init; }
 		public int AttributeWrites { get; set; }
 		public int Renames { get; set; }
 
 		public void Apply(string path, SftpFileAttributes attributes)
 		{
-			if (!Files.TryGetValue(path, out var file)) return;
-			attributes.Permissions = 0x8000 | file.Mode;
-			attributes.UserId = 1000;
-			attributes.GroupId = file.Group;
+			// A disk-backed fixture on Windows has no POSIX IDs of its own.
+			bool known = Files.TryGetValue(path, out var file);
+			attributes.UserId = known ? file.Owner : 1000;
+			attributes.GroupId = known ? file.Group : 1000;
+			if (known) attributes.Permissions = 0x8000 | file.Mode;
 		}
 	}
 
@@ -208,6 +210,7 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable, IDi
 			access.AttributeWrites++;
 			var file = access.Files[path];
 			if (!access.IgnoreMode && attributes.Permissions is { } mode) file.Mode = mode & 0x1FF;
+			if (!access.IgnoreOwner && attributes.UserId is { } owner) file.Owner = owner;
 			if (!access.IgnoreGroup && attributes.GroupId is { } group) file.Group = group;
 			access.Files[path] = file;
 		}
@@ -261,18 +264,15 @@ internal sealed class SftpServerFixture : ISftpFileSystem, IAsyncDisposable, IDi
 			throw new IOException("Cannot install " + newPath);
 		}
 		Disk.Rename(oldPath, newPath);
-		if (Access is not null)
-		{
-			Access.Renames++;
-			if (Access.Files.Remove(oldPath, out var file)) Access.Files[newPath] = file;
-		}
+		Access.Renames++;
+		if (Access.Files.TryRemove(oldPath, out var file)) Access.Files[newPath] = file;
 	}
 
 	public void SetAttributes(string path, SftpFileAttributes attributes) => Disk.SetAttributes(path, attributes);
 	public void RemoveFile(string path)
 	{
 		Disk.RemoveFile(path);
-		Access?.Files.Remove(path);
+		Access.Files.TryRemove(path, out _);
 	}
 	public void MakeDirectory(string path, SftpFileAttributes attributes) => Disk.MakeDirectory(path, attributes);
 	public void RemoveDirectory(string path)

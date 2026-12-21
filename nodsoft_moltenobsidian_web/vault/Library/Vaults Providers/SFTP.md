@@ -116,9 +116,13 @@ Use the exact directory names shown in `Folders`, including capitalization, even
 
 Successful edits update the editor's tree and raise `VaultUpdate` in commit order. A handler can await another edit. The editor queues that edit's notification until all handlers finish processing the current event.
 
+Use `VaultUpdateEventArgs.Path` for the vault-relative path recorded at commit time. `Entity` points to the live object, which may have moved by the time your handler runs.
+
 **Folder deletion can partially succeed.** The editor refuses to move or delete a folder containing excluded or unindexed entries. If a recursive deletion fails partway through, the editor cannot restore the entries already deleted. It raises a `VaultUpdate` event with `UpdateType.Remove` for each child it actually removed.
 
-**Overwrites can briefly leave a file unavailable.** The editor uploads a temporary file alongside the original and verifies that its POSIX permissions and group match the original's. The server must allow the editor to set these attributes if they differ. If verification fails, the original stays in place.
+If a subscriber also fails while handling these removals, `DeleteFolderAsync` throws an `AggregateException`. Its `InnerExceptions` collection lists the original I/O error first, followed by the subscriber error.
+
+**Overwrites can briefly leave a file unavailable.** The editor uploads a temporary file alongside the original. Before renaming either file, it verifies that the replacement has the original file's POSIX permissions, owner (UID) and group (GID). If the server prevents the editor from preserving these attributes, the overwrite fails and the original stays in place.
 
 After verification, the editor renames the original to a backup, then moves the replacement into place. If that move fails, the editor tries to restore the backup.
 

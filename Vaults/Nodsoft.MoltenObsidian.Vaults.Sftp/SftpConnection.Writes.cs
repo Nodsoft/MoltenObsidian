@@ -106,12 +106,15 @@ internal sealed partial class SftpConnection
 		var original = await InspectAsync(path, ct).ConfigureAwait(false);
 		if (original is not null && (!overwrite || original.FileType != UnixFileType.RegularFile))
 			throw new InvalidOperationException($"An entry already exists at '{path}'.");
+		// Tmds.Ssh uses -1 for omitted UID/GID fields. Require explicit IDs before replacing a file.
+		if (original is { Uid: -1 } or { Gid: -1 })
+			throw new IOException("The SFTP server did not report the file's owner and group.");
 
 		string sibling = path[..(path.LastIndexOf('/') + 1)] + SftpPath.TemporaryPrefix + Guid.NewGuid().ToString("N");
 		string temporary = sibling + ".tmp";
 		string backup = sibling + ".bak";
 		var options = new FileOpenOptions();
-		// The server may assign a different default group. Keep the upload private until it is set.
+		// Keep the upload private until the server has applied the original owner and group.
 		if (original is not null) options.CreatePermissions = UnixFilePermissions.UserRead | UnixFilePermissions.UserWrite;
 		SftpFile upload = await _client.CreateNewFileAsync(_root + temporary, FileAccess.Write, options, ct)
 			.ConfigureAwait(false);
@@ -129,9 +132,8 @@ internal sealed partial class SftpConnection
 			if (original?.FileType != target?.FileType || staged?.FileType != UnixFileType.RegularFile)
 				throw new IOException($"The remote files changed during upload to '{path}'.");
 			// Verify the effective access after close. Some servers acknowledge but ignore FSETSTAT.
-			if (original is not null && (staged.Permissions != original.Permissions || staged.Gid != original.Gid ||
-				target!.Permissions != original.Permissions || target.Gid != original.Gid))
-				throw new IOException("Could not preserve the SFTP file's permissions and group.");
+			if (original is not null && (!HasSameAccess(staged, original) || !HasSameAccess(target!, original)))
+				throw new IOException("Could not preserve the SFTP file's owner, group and permissions.");
 			ct.ThrowIfCancellationRequested();
 			if (original is not null)
 				await RenameAsync(path, backup).ConfigureAwait(false);
@@ -155,16 +157,19 @@ internal sealed partial class SftpConnection
 			await TryDeleteAsync(backup, directory: false).ConfigureAwait(false);
 	}
 
+	private static bool HasSameAccess(FileEntryAttributes file, FileEntryAttributes original) =>
+		file.Uid == original.Uid && file.Gid == original.Gid && file.Permissions == original.Permissions;
+
 	private static async ValueTask RestoreAccessAsync(SftpFile upload, FileEntryAttributes original, CancellationToken ct)
 	{
 		var staged = await upload.GetAttributesAsync(ct).ConfigureAwait(false);
-		if (staged.Gid != original.Gid)
+		if (staged.Uid != original.Uid || staged.Gid != original.Gid)
 		{
-			// SFTP v3 sends UID and GID together. Keep the uploader's UID when changing the group.
-			await upload.SetAttributesAsync(ids: (staged.Uid, original.Gid), cancellationToken: ct).ConfigureAwait(false);
+			// Changing ownership can clear mode bits, so check the mode afterwards.
+			await upload.SetAttributesAsync(ids: (original.Uid, original.Gid), cancellationToken: ct).ConfigureAwait(false);
 			staged = await upload.GetAttributesAsync(ct).ConfigureAwait(false);
-			if (staged.Gid != original.Gid)
-				throw new IOException("Could not preserve the SFTP file's group.");
+			if (staged.Uid != original.Uid || staged.Gid != original.Gid)
+				throw new IOException("Could not preserve the SFTP file's owner and group.");
 		}
 		if (staged.Permissions != original.Permissions)
 			await upload.SetAttributesAsync(permissions: original.Permissions, cancellationToken: ct).ConfigureAwait(false);
